@@ -46,7 +46,7 @@ function pick(g) {
   }
   if (g.phase !== 'in') return
   positionForBall(g)
-  if (g.drill === 1) g.aim = Math.sign(g.target)
+  if (g.drill === 1) g.input(g.target < 0 ? 'q' : 'e')
   if (g.f.t < g.inputAt - 0.08 || g.queue) return
   const b = g.f.ball
   const key =
@@ -64,6 +64,181 @@ function complete(g, policy = pick) {
   assert.equal(g.phase, 'over')
   return g
 }
+test('Q、E 和方向键选角，R 恢复每板随机，触球前可以改落点', () => {
+  const g = create({}, fresh())
+  for (const [key, aim] of [
+    ['q', -1],
+    ['e', 1],
+    ['r', 0],
+    ['ArrowRight', 1],
+    ['ArrowLeft', -1],
+    ['ArrowDown', 0],
+  ]) {
+    g.input(key)
+    assert.equal(g.aim, aim)
+    assert.deepEqual([g.x, g.z, g.phase], [0, 0, 'ready'])
+  }
+  g.input('q')
+  g.input(' ')
+  assert.equal(g.f.land.x, -0.78)
+  g.input('e')
+  assert.equal(g.f.land.x, -0.78)
+  g.launch(1, aiFeed('爆冲'), -0.2)
+  g.f.t = g.inputAt - 0.05
+  g.input('j')
+  assert.equal(g.queue.key, 'j')
+  g.input('q')
+  for (let i = 0; i < 15 && g.phase === 'in'; i++) g.run(0.01)
+  assert.equal(g.phase, 'out')
+  assert.equal(g.f.land.x, -0.78)
+  assert.equal(g.aim, -1)
+  g.reset()
+  assert.equal(g.aim, 0)
+})
+test('随机落点覆盖左右，侧撇和兜拐侧削的旋转方向与落点一致', () => {
+  for (const skill of ['j', 'l', 'n', 'h']) {
+    const g = create()
+    for (const [aim, sign] of [
+      ['e', 1],
+      ['q', -1],
+      ['r', -1],
+      ['r', 1],
+    ]) {
+      g.rand = () => (sign > 0 ? 0.95 : 0.05)
+      g.input(aim)
+      g.launch(1, aiFeed('短球'), 0)
+      g.f.t = g.inputAt
+      g.x = g.contactX
+      g.input(skill)
+      assert.equal(g.phase, 'out')
+      assert.equal(Math.sign(g.f.land.x), sign)
+      if (skill === 'n' || skill === 'h') assert.equal(Math.sign(g.f.ball.side), sign)
+      if (aim === 'r') assert.equal(g.aim, 0)
+    }
+  }
+})
+test('跳步比普通跑位快，体力和重心消耗更高。落地减速，暂缓恢复，按住不连跳', () => {
+  const g = create(),
+    walk = create()
+  g.keys.add('d')
+  walk.keys.add('d')
+  g.input('Shift')
+  assert.equal(g.hopState, 'air')
+  for (let n = 0; n < 16; n++) {
+    walk.run(0.01)
+    g.run(0.01)
+  }
+  assert.equal(g.x, 1)
+  assert(walk.x > 0.5 && walk.x < g.x * 0.6)
+  walk.pointer = { x: 1, z: 0 }
+  walk.keys.clear()
+  walk.run(0.2)
+  assert.equal(walk.x, 1)
+  assert(walk.stamina > g.stamina && walk.balance > g.balance)
+  assert.deepEqual([g.hopState, g.stamina, g.balance], ['recover', 84, 64])
+  g.keys.clear()
+  g.run(0.18)
+  assert.deepEqual([g.stamina, g.balance], [84, 64])
+  g.keys.add('a')
+  g.input('Shift')
+  assert.equal(g.hopState, 'recover')
+  g.run(0.1)
+  assert(g.x > 0.76 && g.x < 0.9)
+  g.run(0.22)
+  assert.equal(g.hopState, 'ready')
+  const x = g.x
+  g.run(0.1)
+  assert(x - g.x > 0.28)
+  assert.equal(g.hop, null)
+  g.keys.clear()
+  const { stamina, balance } = g
+  g.run(0.15)
+  assert(g.stamina > stamina && g.balance > balance)
+})
+test('跳步只响应手动方向，斜跳等距，受场界、拖动目标和体力限制', () => {
+  const g = create({ mode: 'lab' }, { ...fresh(), assist: true })
+  g.launch(1, aiFeed('短球'), 0.7)
+  g.input('Shift')
+  g.run(0.25)
+  assert.deepEqual([g.x, g.z, g.stamina, g.balance, g.hopState], [0, 1, 100, 100, 'armed'])
+  g.releaseHop()
+  assert.equal(g.hopState, 'ready')
+  g.reset()
+  g.input('Shift')
+  g.keys.add('w').add('a')
+  g.run(0.01)
+  g.keys.clear()
+  g.run(0.15)
+  assert(Math.abs(Math.hypot(g.x, 1 - g.z) - 1) < 1e-8)
+  assert(g.x < 0 && g.z < 1)
+  g.reset()
+  g.x = 1.58
+  g.keys.add('d')
+  g.input('Shift')
+  assert.deepEqual([g.hop, g.stamina, g.balance], [null, 100, 100])
+  g.keys.clear()
+  g.x = 1.1
+  g.pointer = { x: 1.35, z: 0.55 }
+  g.input('Shift')
+  g.pointer = null
+  g.run(0.3)
+  assert.deepEqual([g.x, g.z], [1.35, 0.55])
+  g.reset()
+  g.stamina = g.hopCost - 1
+  g.keys.add('s')
+  g.input('Shift')
+  assert.deepEqual([g.hopState, g.hop, g.balance], ['tired', null, 100])
+})
+test('步伐升级降低跳步消耗和还原时间，移动帧率不影响跳距，得分后清除待跳状态', () => {
+  for (const lv of [0, 4]) {
+    for (const dt of [1 / 30, 1 / 60, 1 / 144]) {
+      const g = create()
+      g.d.skills[0] = lv
+      g.keys.add('s')
+      g.input('Shift')
+      const { flight, recovery } = g.hop
+      g.keys.clear()
+      assert.equal(g.stamina, 84 + lv)
+      assert.equal(g.balance, 64 + 2 * lv)
+      assert.equal(recovery, 0.5 - 0.04 * lv)
+      for (let i = 0; i < 120 && g.hop; i++) g.run(dt)
+      assert(!g.hop && g.time < flight + recovery + dt + 1e-8)
+      assert.deepEqual([g.x, g.z], [0, 1])
+      g.input('Shift')
+      g.releaseHop(true)
+      g.run(0.66)
+      assert(!g.hopArmed)
+      g.input('Shift')
+      g.finish(1, '')
+      assert(!g.hopArmed)
+    }
+  }
+})
+test('跳步抢救短球时能挥拍，重心不足会缩窄窗口、降低回球质量', () => {
+  for (const t of [0.1, 0.24]) {
+    const g = create({ mode: 'lab' }, fresh())
+    g.launch(1, aiFeed('短球'), -0.21)
+    g.f.t = g.inputAt - t / g.f.duration
+    assert(g.receive('j').move)
+    g.keys.add('w')
+    g.input('Shift')
+    g.keys.clear()
+    g.run(t)
+    assert(g.receive('j').ready)
+    const stable = create()
+    stable.launch(1, aiFeed('短球'), -0.21)
+    stable.f.t = stable.inputAt
+    assert(g.window < stable.window)
+    for (const match of [g, stable]) {
+      match.input('e')
+      match.input('j')
+      match.run(0.001)
+      assert.equal(match.phase, 'out')
+      assert.equal(match.f.land.x, 0.78)
+    }
+    assert(g.f.ball.quality < stable.f.ball.quality)
+  }
+})
 test('正反胶皮、海绵随倒板交换', () => {
   const kit = fresh().kit
   assert.equal(rubber(kit, false, false).type, '反胶')

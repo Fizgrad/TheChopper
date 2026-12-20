@@ -2,6 +2,7 @@
 // Table coordinates: x ±1 at sidelines, z ±1 at end lines. Positive z faces the player.
 // X is measured in half-table widths. Include the run-out beyond both sidelines.
 const courtLimit = 1.58
+const aimKeys = { q: -1, e: 1, r: 0, ArrowLeft: -1, ArrowRight: 1, ArrowDown: 0, ArrowUp: 0 }
 const namesByKey = (keys) => Object.fromEntries(keys.map((key) => [key, techniques[key].name]))
 const shots = namesByKey(courseKeys.filter((key) => key !== 'f' && !serveKeys.includes(key)))
 const serves = namesByKey(serveKeys)
@@ -399,6 +400,8 @@ class Match {
     this.stamina = clamp(this.stamina + 34, 48, 100)
     this.aiStamina = clamp(this.aiStamina + 38, 52, 100)
     this.balance = 100
+    this.hop = null
+    this.hopArmUntil = 0
     this.botZ = 1
     this.botX = 0.2
     this.footwork = [
@@ -433,6 +436,14 @@ class Match {
   }
   input(key) {
     if (this.phase === 'over' || this.phase === 'point') return
+    if (Object.hasOwn(aimKeys, key)) {
+      this.aim = aimKeys[key]
+      return
+    }
+    if (key === 'Shift') {
+      this.armHop()
+      return
+    }
     if (key === 'Enter') key = ' '
     if (key !== ' ' && !this.canUse(key)) {
       if (Object.hasOwn(techniques, key)) this.emit('locked', key)
@@ -571,13 +582,112 @@ class Match {
     const state = this.receive()
     if (f.t > state.end) this.finish(1, this.missed || state.move?.[1] || '漏接来球 · 回球点变绿时按键')
   }
+  get hopCost() {
+    return 16 - this.d.skills[0]
+  }
+  get hopArmed() {
+    return this.hopArmUntil > this.time
+  }
+  get hopState() {
+    if (this.hop) return this.hop.age < this.hop.flight ? 'air' : 'recover'
+    if (this.stamina < this.hopCost) return 'tired'
+    return this.hopArmed ? 'armed' : 'ready'
+  }
+  armHop() {
+    if (this.hop || this.stamina < this.hopCost || this.phase === 'fault') return
+    this.hopArmUntil = Infinity
+    this.tryHop()
+  }
+  releaseHop(tap = false) {
+    if (!this.hopArmed) return
+    this.tryHop()
+    // A touch player can also tap the hop button and then a direction
+    // with the same thumb. Releasing Shift alone cancels immediately.
+    if (this.hopArmed) this.hopArmUntil = tap ? this.time + 0.65 : 0
+  }
+  tryHop() {
+    if (!this.hopArmed) return
+    // The direction comes exclusively from player input. Resolve both axes
+    // together so a diagonal costs the same and cannot travel farther.
+    let dx = +this.keys.has('d') - this.keys.has('a')
+    let dz = +this.keys.has('s') - this.keys.has('w')
+    if (!dx && !dz && this.pointer) {
+      dx = this.pointer.x - this.x
+      dz = this.pointer.z - this.z
+    }
+    if (!dx && !dz) return
+    this.hopArmUntil = 0
+    if (this.phase === 'fault' || this.hop || this.stamina < this.hopCost) return
+    const norm = Math.max(1, Math.hypot(dx, dz))
+    const endX = clamp(this.x + dx / norm, -courtLimit, courtLimit)
+    const endZ = clamp(this.z + dz / norm, 0, 2)
+    const span = Math.hypot(endX - this.x, endZ - this.z)
+    if (span < 0.08) return
+    const foot = this.d.skills[0]
+    this.hop = {
+      x: this.x,
+      z: this.z,
+      endX,
+      endZ,
+      age: 0,
+      flight: (0.16 - 0.008 * foot) * (0.65 + 0.35 * span),
+      recovery: 0.5 - 0.04 * foot,
+    }
+    this.stamina -= this.hopCost
+    this.balance = Math.max(0, this.balance - (36 - 2 * foot))
+  }
   move(dt) {
+    if (this.hopArmed) this.tryHop()
+    const hop = this.hop
+    const beforeX = this.x,
+      beforeZ = this.z
+    const feet = this.footwork[0]
+    feet.air = feet.landing = 0
+    let remaining = dt
+    if (hop) {
+      if (hop.age < hop.flight) {
+        const used = Math.min(remaining, hop.flight - hop.age)
+        hop.age += used
+        remaining -= used
+        const t = Math.min(1, hop.age / hop.flight)
+        const travel = t * (1 + 0.42 * (1 - t))
+        this.x = mix(hop.x, hop.endX, travel)
+        this.z = mix(hop.z, hop.endZ, travel)
+        feet.air = 4 * t * (1 - t)
+      }
+      if (remaining > 0) {
+        const elapsed = Math.max(0, hop.age - hop.flight)
+        const used = Math.min(remaining, hop.recovery - elapsed)
+        // Ramp walking speed up from 45%. No automatic return to centre,
+        // passive regeneration or second jump during the landing phase.
+        const progress = (elapsed + used / 2) / hop.recovery
+        this.walk(used, 0.45 + 0.55 * progress, false)
+        hop.age += used
+        remaining -= used
+        const landing = (elapsed + used) / 0.21
+        feet.landing = landing < 1 ? Math.sin(Math.PI * landing) : 0
+        if (hop.age >= hop.flight + hop.recovery - 1e-9) this.hop = null
+      }
+    }
+    if (remaining > 0) this.walk(remaining, 1, true)
+    this.moving = Math.abs(this.x - beforeX) + Math.abs(this.z - beforeZ) > 0.002
+    this.step(0, this.x - beforeX, beforeZ - this.z, dt)
+    const oldX = this.botX,
+      oldZ = this.botZ
+    if (this.phase === 'out') {
+      const step = dt * this.f.botSpeed
+      this.botX += clamp(this.f.botGoal - this.botX, -step, step)
+      this.botZ += clamp((this.f.ball.depth < 0.44 ? 0 : 1) - this.botZ, -3 * dt, 3 * dt)
+    }
+    this.step(1, oldX - this.botX, oldZ - this.botZ, dt)
+  }
+  walk(dt, speed, regenerate) {
     const k = this.keys,
       lr = +k.has('d') - k.has('a'),
       dz = +k.has('s') - k.has('w')
     const short = this.phase === 'in' && this.f.ball.depth < 0.44
     const foot = this.d.skills[0]
-    const v = (3.22 + 0.23 * foot) * (0.72 + 0.0028 * this.stamina)
+    const v = speed * (3.22 + 0.23 * foot) * (0.72 + 0.0028 * this.stamina)
     // No tracking, centring or recovery. Even during lessons, only explicit
     // direction input or a finger held on the court can move the player.
     const goal = this.pointer?.x ?? this.x
@@ -588,24 +698,11 @@ class Match {
     const x = clamp(this.x + dx, -courtLimit, courtLimit),
       z = clamp(this.z + diff, 0, 2)
     const travel = distance(x, this.x) + distance(z, this.z) * 0.72
-    this.step(0, x - this.x, this.z - z, dt)
     this.x = x
     this.z = z
-    this.moving = travel > 0.002
-    this.stamina = clamp(this.stamina + (this.moving ? 0 : 4 * dt) - travel * (6 - foot * 0.7), 0, 100)
-    this.balance = clamp(
-      this.balance + (this.moving ? 0 : (30 + 5 * foot) * dt) - travel * (14 - 1.6 * foot),
-      0,
-      100,
-    )
-    const oldX = this.botX,
-      oldZ = this.botZ
-    if (this.phase === 'out') {
-      const step = dt * this.f.botSpeed
-      this.botX += clamp(this.f.botGoal - this.botX, -step, step)
-      this.botZ += clamp((this.f.ball.depth < 0.44 ? 0 : 1) - this.botZ, -3 * dt, 3 * dt)
-    }
-    this.step(1, oldX - this.botX, oldZ - this.botZ, dt)
+    const rest = regenerate && travel <= 0.002 ? dt : 0
+    this.stamina = clamp(this.stamina + 4 * rest - travel * (6 - foot * 0.7), 0, 100)
+    this.balance = clamp(this.balance + (30 + 5 * foot) * rest - travel * (14 - 1.6 * foot), 0, 100)
   }
   // Animate actual travel in each athlete's own frame. Decelerate into a
   // planted stance when the feet stop, independently of the ball's clock.
@@ -677,6 +774,10 @@ class Match {
     const inc = this.f?.ball,
       kit = this.d.kit
     const back = backhand(key, !serving && this.contactX < this.x, serving)
+    const wide = key === 'n' || key === 'h'
+    // A sideswipe always goes wide. Random aim must choose the spin and
+    // the landing side together, without changing the selected aim mode.
+    const aim = wide && !this.aim ? (this.rand() < 0.5 ? -1 : 1) : this.aim
     const b = strike({
       key,
       zone: this.zone,
@@ -686,7 +787,7 @@ class Match {
       incoming: inc,
       skill: this.d.skills,
       quality,
-      aim: this.aim,
+      aim,
       serving,
     })
     if (!serving) {
@@ -712,10 +813,8 @@ class Match {
       this.stats.rpmByItem[id] = Math.max(this.stats.rpmByItem[id] || 0, Math.abs(b.spin))
     }
     this.stamina = clamp(this.stamina - (b.offensive ? 12 : key === 'o' ? 6 : 2), 0, 100)
-    let x = this.aim * (key === 'i' && this.d.skills[4] >= 4 ? 0.94 : 0.78)
-    if (!x) x = (this.rand() - 0.5) * 1.15
-    if (key === 'n' || key === 'h') x = (this.aim || 1) * 0.84
-    if (this.drill === 1 && !this.aim) x = 0
+    const width = wide ? 0.84 : key === 'i' && this.d.skills[4] >= 4 ? 0.94 : 0.78
+    const x = aim ? aim * width : (this.rand() - 0.5) * 1.15
     b.zone = this.zone
     b.aim = this.aim
     b.pressured = !!inc?.punish
@@ -941,6 +1040,9 @@ class Match {
   }
   finish(winner, reason) {
     this.phase = 'point'
+    this.hop = null
+    this.hopArmUntil = 0
+    this.footwork[0].air = this.footwork[0].landing = 0
     this.timer = this.practice || this.coaching ? 0.85 : 1.35
     this.reason = reason
     this.winner = winner

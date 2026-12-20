@@ -604,23 +604,50 @@ function matchPose(g, front) {
   poses[index] = { at: g.time, name, receiving, pose: shown, blend: phase < 1 ? blend : null }
   return shown
 }
+function hopEffect(g, pose) {
+  const { air, landing } = g.footwork[0]
+  if (!air && !landing) return
+  const h = g.hop
+  c.save()
+  c.translate(pose.rootX, pose.rootY)
+  if (air) {
+    const dx = (h.endX - h.x) * laneWidth(g.z)
+    const dy = (h.endZ - h.z) * 137
+    c.translate(0, -24)
+    c.rotate(Math.atan2(dy, dx))
+    c.scale(Math.min(1, Math.hypot(dx, dy) / 285), 1)
+    c.globalAlpha = 0.8 * air
+    path('M-38 -20L-144 -16L-38 -14Z M-50 -5L-181 0L-50 1Z M-35 9L-119 14L-35 14Z', '#fff9cd', null)
+  } else {
+    const t = (h.age - h.flight) / 0.21
+    c.globalAlpha = 0.72 * landing
+    for (const s of [-1, 1]) {
+      oval(s * (53 + t * 37), -3 - t * 8, 11, 5, '#fff5cc')
+      oval(s * (52 + t * 51), -8 - t * 15, 5, 3, '#fff5cc')
+    }
+  }
+  c.restore()
+}
 function actor(g, front, override) {
   const { x, y, sc, heightScale } = actorFrame(g, front)
   c.save()
   c.translate(x, y)
   c.scale(sc, heightScale)
   if (front && g.practice) machine()
-  else
+  else {
+    const pose = override || matchPose(g, front)
+    if (!front && g.d.motion && g.hop) hopEffect(g, pose)
     player(
       g.time,
       front,
       g.coaching || g.tutorial ? rivals.length : g.ai,
-      override || matchPose(g, front),
+      pose,
       !front && g.flip,
       front ? g.aiStamina < 26 || g.stunned : g.stamina < 25,
       !front && g.time - g.lastFlip < 0.2 ? (g.time - g.lastFlip) / 0.2 : 1,
       front ? undefined : g.d.edge,
     )
+  }
   c.restore()
 }
 function targetRing(x, z, s, color, t) {

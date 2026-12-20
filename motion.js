@@ -77,7 +77,7 @@ function playingElbow(shoulder, wrist, cross) {
   return [shoulder[0] + x * 0.47 + dx * bend, shoulder[1] + y * 0.47 + dy * bend]
 }
 function athletePose(t, front, feet, stroke) {
-  const { stride = 0, lateral = 0, forward = 0 } = feet || {}
+  const { stride = 0, lateral = 0, forward = 0, air = 0, landing = 0 } = feet || {}
   const { kind = 'chop', back = false, time = -1, dx = 0, dy = 0, waiting = false } = stroke || {}
   const path = batPath(kind, back)
   const side = back ? -1 : 1
@@ -94,9 +94,12 @@ function athletePose(t, front, feet, stroke) {
   const swing = clamp(1 + time / drawTime, 0, 1) * (waiting ? 0.67 : 1)
   const follow = clamp(time / release, 0, 1)
   const cross = back ? set : 0
-  const travel =
-    Math.min(1, Math.hypot(lateral, forward)) * (waiting || (serve && stroke.toss === 0) ? 1 : 1 - set)
-  const step = Math.sin(stride) * travel
+  // Let a committed swing take priority over the hop so the racket still
+  // meets the ball exactly. The trailing foot tucks up even at contact.
+  const free = waiting || (serve && stroke.toss === 0) ? 1 : 1 - set
+  const lift = 17 * air * free
+  const travel = Math.min(1, Math.hypot(lateral, forward)) * free
+  const step = Math.sin(stride) * travel * (1 - air)
   const bob = 1.7 * Math.sin(t * 5) * (1 - set) - Math.abs(step) * 4
 
   // Place the feet first. Step around a forced forehand or into the court
@@ -111,17 +114,19 @@ function athletePose(t, front, feet, stroke) {
   // Reading a shot may turn the shoulders, but the feet stay planted until
   // the player actually chooses a stroke or gives movement input.
   const rootX = waiting ? 0 : (dx - tx) * set
-  const rootY = waiting ? 0 : (dy - ty) * set
-  const reach = clamp((Math.abs(rootX) + Math.abs(rootY) * 0.4) / 135, 0, 1)
+  const plantedY = waiting ? 0 : (dy - ty) * set
+  const rootY = plantedY - lift
+  const reach = clamp((Math.abs(rootX) + Math.abs(plantedY) * 0.4) / 135, 0, 1)
   const drive = (compact ? 0.55 : 1) * set
   const load = drive * (1 - turnIn)
   const finish = drive * turnIn
   const lunge = front ? 0 : clamp(stretch - 24, 0, 29) * set
-  const jump = Math.max(0, -rootY - advance)
-  const sit = (cut ? 8 : 4) * finish + 7 * load + 2 * reach - lunge * 0.62
+  const jump = lift + Math.max(0, -plantedY - advance)
+  const sit = (cut ? 8 : 4) * finish + 7 * load + 2 * reach - lunge * 0.62 + landing * free * 7
   const transfer = side * (load * 10 - finish * (back ? 5 : 11))
-  const hip = [transfer + lateral * (1 - set) * 6, -52 + sit + bob]
-  const split = 33 + set * 8 + reach * 8 + Math.abs(step) * 5
+  const push = lateral * air * free
+  const hip = [transfer + lateral * (1 - set) * 6 + push * 8, -52 + sit + bob]
+  const split = 33 + set * 8 + reach * 8 + Math.abs(step) * 5 + landing * 5 - air * 4
   const lead = (back || kind === 'flick' || kind === 'touch' ? 1 : -1) * set
   const takingStep = waiting ? 0 : clamp(Math.hypot(dx - tx, dy - ty) / 105, 0, 1)
   const shoes = [-1, 1].map((s) => {
@@ -129,15 +134,16 @@ function athletePose(t, front, feet, stroke) {
     const leading = Math.abs(dx - tx) > 45 ? Math.sign(dx - tx) : back ? 1 : -1
     const phase = clamp(set * 2 - (s === leading ? 0 : 1), 0, 1)
     const strideLift = Math.max(0, step * s) * 10 + takingStep * Math.sin(phase * Math.PI) * 11
-    return [s * split + lateral * step * s * 10, plant * (6 + reach * 6) - strideLift]
+    const tuck = air * Math.max(2, 10 - s * (lateral * 10 + forward * 3))
+    return [s * split + lateral * step * s * 10, plant * (6 + reach * 6) - strideLift - tuck]
   })
 
   // Hips lead the shoulders. For a backhand the hitting shoulder stays
   // forward and the free arm opens out behind the left side for balance.
   const turn = back ? -set * (1 - turnIn * 0.28) : load - finish * (cut ? 0.31 : 0.87)
-  const lean = side * (compact || serve ? 9 : 13) * set + lateral * (1 - set) * 8 - transfer * 0.36
+  const lean = side * (compact || serve ? 9 : 13) * set + lateral * (1 - set) * 8 - transfer * 0.36 + push * 8
   const chest = [hip[0] + lean, hip[1] - 31 + set * 2 - lunge * 0.38]
-  const slope = -side * (cut ? 5 : -4) * (load - finish) + lateral * (1 - set) * 3
+  const slope = -side * (cut ? 5 : -4) * (load - finish) + lateral * (1 - set) * 3 + push * 2.5
   const half = 26 - 12 * Math.abs(turn) - 7 * cross
   const shoulder = [
     chest[0] + half - cross * Math.min(8, stretch * 0.16),
@@ -158,9 +164,9 @@ function athletePose(t, front, feet, stroke) {
   const toss = stroke?.toss ?? 1
   const palm = serve ? 1 - easePose((toss - 0.2) / 0.49) : 0
   if (palm) {
-    const lift = Math.sin(toss * Math.PI) * 18
-    freeHand = [mix(freeHand[0], tx, palm), mix(freeHand[1], ty + (front ? 19 : 22) - lift, palm)]
-    freeElbow = [mix(freeElbow[0], tx * 0.52, palm), mix(freeElbow[1], chest[1] + 20 - lift, palm)]
+    const tossLift = Math.sin(toss * Math.PI) * 18
+    freeHand = [mix(freeHand[0], tx, palm), mix(freeHand[1], ty + (front ? 19 : 22) - tossLift + lift, palm)]
+    freeElbow = [mix(freeElbow[0], tx * 0.52, palm), mix(freeElbow[1], chest[1] + 20 - tossLift, palm)]
   }
 
   // Racket tip follows the wrist, staying on the table side throughout.
@@ -187,7 +193,7 @@ function athletePose(t, front, feet, stroke) {
     wrist[1] = mix(shoulder[1], wrist[1], 86 / length)
   }
   const elbow = playingElbow(shoulder, wrist, cross)
-  const tilt = slope * 0.011 + side * set * 0.065 + Math.sin(t * 4) * 0.018 * (1 - set)
+  const tilt = slope * 0.011 + side * set * 0.065 + Math.sin(t * 4) * 0.018 * (1 - set) + push * 0.12
   const head = [chest[0] - lean * 0.67, chest[1] - 43 + set]
   return {
     rootX,

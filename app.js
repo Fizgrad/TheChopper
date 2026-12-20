@@ -303,14 +303,17 @@ const pages = {
         `<div class="skillrow"><div><b>${n}</b><small>${d}</small></div>${btn(data[id] ? '开启' : '关闭', 'toggle:' + id, 'switch ' + (data[id] ? 'active' : ''))}</div>`,
     )
     .join('')}
- <p class="tip">手动跑位　用 WASD、方向按钮或按住场地拖动。短球要自己上台。</p>
+ <p class="tip">手动跑位　用 WASD、屏幕方向按钮或按住场地拖动。配合 Shift 跳步救球，落地后需要时间还原。</p>
  <div class="caption">对局速度</div>${segment(['慢速 0.75×', '标准 1×', '快速 1.2×'], [0.75, 1, 1.2].indexOf(data.speed), 'speed')}
  ${row(block('玩法说明', 'help'), block('全屏切换', 'fullscreen'))}`,
   help: () =>
     segment(['新手入门', '进阶手法', '规则与养成'], page, 'page') +
     [
       `<h3>看回球点，变绿就挥拍</h3><p>按空格或点发球。台面蓝圈是来球落点，空中准星是回球点。白点进入绿区就能按键，细白线是最佳时机。黄色提示需要跑位或用指定手法。回球落上对方球台会亮绿勾。</p>
- <div class="guide"><kbd>WASD</kbd>手动前后左右移动，触屏按住场内拖动或按方向按钮。短球要自己上台，宽球要横移。<kbd>J</kbd>反手削球，借来球上旋削出下旋。<kbd>L</kbd>正手拉球，抓机会球抢攻。<kbd>← / →</kbd>瞄准左、右大角，↓ 恢复随机落点。<kbd>Esc</kbd>暂停或返回。</div>
+ <div class="guide"><kbd>WASD</kbd>手动跑位。触屏按住方向按钮或在场内拖动。短球要上台，宽球要横移。
+ <kbd>Shift</kbd>配合 WASD 跳一步，可以斜跳。触屏点「跳步」后马上选方向。跳步消耗更多体力和重心，落地还原时移动较慢，仍能挥拍。
+ <kbd>Q E R</kbd>Q 瞄左，E 瞄右，R 每板随机。键盘 ←、→、↓ 也能选落点。
+ <kbd>J</kbd>反手削球，借来球上旋削出下旋。<kbd>L</kbd>正手拉球，抓机会球抢攻。<kbd>Esc</kbd>暂停或返回。</div>
  <p>开局掌握这两招。到训练场向周教练学新技术，完成后会常驻操作栏。</p>`,
       `<h3>周教练的技术课 · 已掌握 ${data.learned.length}/${courseKeys.length}</h3><div class="guide"><kbd>C K H</kbd>正手削、不转削、侧削。交替加转与不转扰乱节奏。<kbd>O</kbd>放高球扩大扑救范围，争取时间回位。<kbd>X</kbd>抓住冒高的机会球，正手扣杀。<kbd>P B V</kbd>高吊过渡、反手快撕或弹击、侧身抢攻。<kbd>I</kbd>近台反手爆挑，倒板换反胶可拧拉。<kbd>U</kbd>中远台放短，近台反胶摆短、颗粒磕球。<kbd>Y N M</kbd>近台拱长或劈长、侧撇、刮打。<kbd>F</kbd>倒板交换正反手胶皮，再次倒板可复原。<kbd>1 2 3 4</kbd>发球时选择勾手侧下、不转、高抛急长或勾手侧上。</div>`,
       `<h3>11 分制 · 净胜两分</h3><p>每两分交换发球，10 平后每分交换。削球内战一局有效相持达 90 秒且双方总分不足 18 分时，从下一分开始轮换发球。接发方完成 13 次回击即得分。</p>
@@ -555,6 +558,13 @@ function resultPage() {
 let labData = null
 const hud = $('#hud'),
   controls = $('#controls')
+const moveKeys = { w: '↑', a: '←', s: '↓', d: '→' }
+const aims = [
+  ['q', '左'],
+  ['r', '随机'],
+  ['e', '右'],
+]
+const hopLabels = { ready: '跳步', armed: '选向', air: '起跳', recover: '还原', tired: '乏力' }
 function start(cfg) {
   cancelAnimationFrame(raf)
   hide()
@@ -599,8 +609,7 @@ function pause() {
   if (!game || paused) return
   paused = true
   cancelAnimationFrame(raf)
-  game.keys.clear()
-  game.pointer = null
+  clearMovement()
   show('pause')
 }
 function resume() {
@@ -641,6 +650,11 @@ function actionBtn(k) {
     `title="${title}" aria-label="${title}"`,
   )
 }
+function padButton(key, label, action) {
+  const k = key.toUpperCase()
+  const name = k + ' ' + label + (action.startsWith('aim:') ? '落点' : '')
+  return btn('<kbd>' + k + '</kbd>' + label, action, '', 'aria-label="' + name + '"')
+}
 function readyBox(g) {
   let title = g.server ? '准备接发' : '基础开球'
   let hint = g.server
@@ -655,7 +669,7 @@ function readyBox(g) {
     hint = serveCourse
       ? '按 ' + key + ' 发球，还需成功 ' + (courseGoal - g.success) + ' 次'
       : techniques[g.course].feed === '短球'
-        ? '按 W 或 ↑ 上近台，第一球会等你'
+        ? '按 W 或点屏幕 ↑ 上近台，第一球会等你'
         : '第一球会等你，后两球看准时机'
   } else if (g.tutorial) {
     title = '开始教学'
@@ -670,9 +684,10 @@ function readyBox(g) {
 function lessonHint(g, cue) {
   if (g.tutorial) return lessons[g.lesson][3]
   const name = g.course.toUpperCase() + ' ' + techniques[g.course].name
-  if (g.f.ball.depth < 0.44 && g.zone !== 0) return '按 W 或 ↑ 上近台，再用 ' + name
-  if ([reachIssues.left, reachIssues.forehand].includes(cue.move)) return '按 A 或 ← 向左让位，再用 ' + name
-  if ([reachIssues.right, reachIssues.backhand].includes(cue.move)) return '按 D 或 → 向右让位，再用 ' + name
+  if (g.f.ball.depth < 0.44 && g.zone !== 0) return '按 W 或点屏幕 ↑ 上近台，再用 ' + name
+  if ([reachIssues.left, reachIssues.forehand].includes(cue.move)) return '按 A 或点屏幕 ← 左移，再用 ' + name
+  if ([reachIssues.right, reachIssues.backhand].includes(cue.move))
+    return '按 D 或点屏幕 → 右移，再用 ' + name
   if (g.course === 'f') return g.twiddled ? '倒板成功，按 J 反手削球' : '先按 F 倒板，再按 J 反手削回'
   return (g.success ? '回球点变绿时按 ' : '第一球会等你，按 ') + name
 }
@@ -680,7 +695,7 @@ function task(g) {
   if (g.drill === -1) return ''
   return [
     g.trials % 2 ? '退到远台回击' : '近台接短球',
-    '瞄准' + (g.target < 0 ? '左' : '右') + '侧 · I 爆挑',
+    (g.target < 0 ? 'Q 瞄左' : 'E 瞄右') + ' · I 爆挑',
     g.twiddled ? '按 ' + g.taskSpin + ' 发' + serves[g.taskSpin] : '先 F 倒板，再按 ' + g.taskSpin + ' 发球',
     'O 放高球救险',
     '红色上旋 J · 黄色不转 K',
@@ -766,7 +781,7 @@ function ui(g) {
           ? suggestedKey(g, cue)
           : ''
   const stance = inPlay && ['j', 'l', 'v'].map((k) => Number(!!g.stanceIssue(k, cue.point.x))).join('')
-  const state = [g.phase, g.aim, g.zone, g.server, hint, g.f?.ball.chance, stance].join(',')
+  const state = [g.phase, g.aim, g.zone, g.server, hint, g.f?.ball.chance, stance, g.hopState].join(',')
   if (state !== lastControls) {
     // Build once per match. The buttons keep their slots, including between
     // serves, after each rally, and while fingers are held on the move pad.
@@ -776,29 +791,29 @@ function ui(g) {
       const count = keys.length
       controls.className = count > 10 ? 'full' : count > 6 ? 'many' : ''
       const columns = count <= 6 ? count : Math.ceil(count / 2)
-      controls.innerHTML = `<div class="movePad">${[
-        ['w', '↑'],
-        ['a', '←'],
-        ['s', '↓'],
-        ['d', '→'],
-      ]
-        .map(([k, n]) =>
-          btn(
-            '<kbd>' + k.toUpperCase() + '</kbd>' + n,
-            'move:' + k,
-            '',
-            'aria-label="' + k.toUpperCase() + ' ' + n + '"',
-          ),
-        )
-        .join('')}</div>
-      <div class="aim">落点 ${['左', '随机', '右'].map((n, i) => btn(n, 'aim:' + i)).join('')}</div>
+      const pad = Object.entries(moveKeys).map(([k, arrow]) => padButton(k, arrow, 'move:' + k))
+      const jump = btn(
+        '<kbd>Shift</kbd><span>跳步</span>',
+        'hop',
+        'hop',
+        'aria-label="跳步" title="Shift + WASD 跳步，也可点跳步后选方向"',
+      )
+      const targets = aims.map(([k, label], i) => padButton(k, label, 'aim:' + i))
+      controls.innerHTML = `<div class="movePad">${pad.join('')}${jump}</div>
+      <div class="aim"><span>落点</span>${targets.join('')}</div>
       <div class="actions" style="--columns:${columns};--narrow:${Math.min(count, count > 12 ? 4 : 3)}">${keys.map(actionBtn).join('')}</div>`
       fitCourt()
     }
     lastControls = state
-    controls
-      .querySelectorAll('.aim button')
-      .forEach((button, i) => button.classList.toggle('active', i === g.aim + 1))
+    const hop = controls.querySelector('.hop')
+    hop.dataset.state = g.hopState
+    hop.querySelector('span').textContent = hopLabels[g.hopState]
+    hop.setAttribute('aria-label', g.hopState === 'ready' ? '跳步' : '跳步 · ' + hopLabels[g.hopState])
+    controls.querySelectorAll('.aim button').forEach((button, i) => {
+      const active = i === g.aim + 1
+      button.classList.toggle('active', active)
+      button.setAttribute('aria-pressed', String(active))
+    })
     for (const button of controls.querySelectorAll('.action')) {
       const k = button.dataset.do.slice(4)
       const allowed =
@@ -814,11 +829,15 @@ function ui(g) {
       button.classList.toggle('suggest', k === hint)
     }
   }
+  if (g.hop) {
+    const pct = (100 * g.hop.age) / (g.hop.flight + g.hop.recovery)
+    controls.style.setProperty('--hop-progress', pct.toFixed(1) + '%')
+  }
 }
 function doAction(a) {
   const [op, arg] = a.split(':'),
     n = Number(arg)
-  if (!['key', 'move', 'listen', 'sound'].includes(op)) tone()
+  if (!['key', 'move', 'hop', 'listen', 'sound'].includes(op)) tone()
   if (titles[op] && !['pause', 'result'].includes(op)) {
     if (op === 'help') page = 0
     show(op)
@@ -1062,50 +1081,84 @@ function doAction(a) {
       game?.input(arg)
       break
     case 'aim':
-      game.aim = n - 1
+      game.input(aims[n][0])
+      break
+    case 'hop':
+      game.input('Shift')
+      game.releaseHop(true)
       break
   }
 }
+// Apply shot and placement inputs on pointer-down, even while the other
+// thumb is still held. Keep non-pointer click activation available too.
+const onPress = (action) => action?.startsWith('key:') || action?.startsWith('aim:')
 document.addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-do]')
-  if (btn?.dataset.do?.startsWith('key:') && e.detail > 0) return
+  if ((onPress(btn?.dataset.do) || btn?.dataset.do === 'hop') && e.detail > 0) return
   if (btn && !btn.disabled && !btn.closest('[hidden]') && (!screen || modal.contains(btn)))
     doAction(btn.dataset.do)
   else if (e.target === modal && screen !== 'result') back()
 })
+function gameKey(e) {
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') return 'Shift'
+  if (/^(Key[A-Z]|Digit[1-4]|Numpad[1-4])$/.test(e.code)) return e.code.at(-1).toLowerCase()
+  return e.key.length === 1 ? e.key.toLowerCase() : e.key
+}
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (screen) back()
     else if (game) pause()
     return
   }
-  if (!game || paused) return
-  const key = /^(Key[A-Z]|Digit[1-4]|Numpad[1-4])$/.test(e.code) ? e.code.at(-1).toLowerCase() : e.key
-  if (['a', 's', 'd', 'w'].includes(key)) {
+  if (!game || paused || e.ctrlKey || e.metaKey || e.altKey) return
+  const key = gameKey(e)
+  if (Object.hasOwn(moveKeys, key)) {
     game.keys.add(key)
     return
   }
-  if (e.repeat) return
-  if (key.startsWith('Arrow')) {
+  if (
+    Object.hasOwn(aimKeys, key) ||
+    key === 'Shift' ||
+    Object.hasOwn(techniques, key) ||
+    key === ' ' ||
+    key === 'Enter'
+  ) {
     e.preventDefault()
-    game.aim = key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : 0
-  } else if (Object.hasOwn(techniques, key) || key === ' ' || key === 'Enter') {
-    e.preventDefault()
-    game.input(key)
+    if (!e.repeat) game.input(key)
   }
 })
-document.addEventListener('keyup', (e) => game?.keys.delete(e.code.slice(-1).toLowerCase()))
+document.addEventListener('keyup', (e) => {
+  if (!game || paused) return
+  const key = gameKey(e)
+  if (key === 'Shift') game.releaseHop()
+  if (Object.hasOwn(moveKeys, key)) {
+    // Even a very quick chord can start and finish between two frames.
+    game.tryHop()
+    game.keys.delete(key)
+  }
+})
 const fingers = new Map()
+function clearMovement() {
+  fingers.clear()
+  if (game) {
+    game.keys.clear()
+    game.pointer = null
+    game.hopArmUntil = 0
+  }
+}
 play.addEventListener('pointerdown', (e) => {
-  if (paused || !game) return
-  const btn = e.target.closest('button')
-  if (btn?.dataset.do?.startsWith('key:') && e.button === 0) {
-    game.input(btn.dataset.do.slice(4))
+  if (paused || !game || e.button !== 0) return
+  const action = e.target.closest('button')?.dataset.do
+  if (onPress(action)) {
+    doAction(action)
     e.preventDefault()
     return
   }
-  if (btn?.dataset.do?.startsWith('move:')) {
-    const k = btn.dataset.do.at(-1)
+  if (action === 'hop') {
+    fingers.set(e.pointerId, 'hop')
+    game.input('Shift')
+  } else if (action?.startsWith('move:')) {
+    const k = action.at(-1)
     fingers.set(e.pointerId, k)
     game.keys.add(k)
   } else if (e.target === canvas) {
@@ -1121,8 +1174,13 @@ play.addEventListener('pointermove', (e) => {
 function release(e) {
   const k = fingers.get(e.pointerId)
   if (k && game) {
-    if (k === 'drag') game.pointer = null
-    else game.keys.delete(k)
+    if (e.type !== 'pointerup') game.hopArmUntil = 0
+    if (k === 'hop') game.releaseHop(true)
+    else {
+      game.tryHop()
+      if (k === 'drag') game.pointer = null
+      else game.keys.delete(k)
+    }
   }
   fingers.delete(e.pointerId)
 }
@@ -1136,10 +1194,7 @@ window.addEventListener('resize', () => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause()
 })
-window.addEventListener('blur', () => {
-  game?.keys.clear()
-  if (game) game.pointer = null
-})
+window.addEventListener('blur', clearMovement)
 
 modal.addEventListener('change', async (e) => {
   if (e.target.id !== 'backup') return

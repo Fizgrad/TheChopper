@@ -27,6 +27,26 @@ test('击球手法和引拍用同一个正反手判断', () => {
   for (const key of ['l', 'v', 'p', 'x', 'c']) assert(!backhand(key, true))
   assert(!backhand('j', true, true))
 })
+test('跳步双脚离地、影子留在地面，落地屈膝，起跳和还原时拍心仍能对准球', () => {
+  const ground = athletePose(0, false)
+  const air = athletePose(0, false, { air: 1, lateral: 1 })
+  const land = athletePose(0, false, { landing: 1 })
+  assert(air.rootY < 0 && air.shoes.every((shoe) => shoe[1] < 0))
+  assert(air.shoes[0][1] < air.shoes[1][1])
+  assert.equal(air.rootY + air.jump, 0)
+  assert(land.hip[1] > ground.hip[1] && land.jump === 0)
+  for (const feet of [{ air: 1 }, { landing: 1 }])
+    for (const [kind, back] of [
+      ['chop', true],
+      ['flick', true],
+      ['drive', false],
+    ]) {
+      const dx = back ? -93 : 93,
+        dy = -105
+      const p = athletePose(1, false, feet, { kind, back, time: 0, dx, dy })
+      assert(dist(center(p), [dx, dy]) < 0.001)
+    }
+})
 test('双方反手都由右肩发起，左侧引拍，右脚在前，向前下方削到膝侧再还原', () => {
   for (const front of [false, true]) {
     const at = (t) => pose(front, true, 'chop', t)

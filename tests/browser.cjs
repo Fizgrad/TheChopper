@@ -79,8 +79,47 @@ async function check() {
   assert.equal(await p.locator('#controls .action').count(), 2)
   for (const k of ['f', 'o', 'i', 'k', '3']) await press(k)
   assert.deepEqual(await read('[game.phase,game.flip,game.x,game.z]'), ['ready', false, 0, 0])
+  for (const [key, aim] of [
+    ['q', -1],
+    ['e', 1],
+    ['r', 0],
+    ['ArrowLeft', -1],
+    ['ArrowRight', 1],
+    ['ArrowDown', 0],
+  ]) {
+    await press(key)
+    await p.waitForFunction(
+      (aim) =>
+        game.aim === aim &&
+        controls.querySelector('.aim .active[aria-pressed=true]')?.dataset.do === 'aim:' + (aim + 1),
+      aim,
+      { timeout: 1800 },
+    )
+  }
+  await press('Shift+q')
+  assert.deepEqual(await read('[game.aim,game.hopState,game.x,game.stamina]'), [-1, 'ready', 0, 100])
+  await p.keyboard.down('ShiftLeft')
+  await press('d')
+  await p.waitForFunction(() => controls.querySelector('.hop').dataset.state === 'recover')
+  assert.deepEqual(await read('[game.x,game.z,game.balance,game.stamina]'), [1, 0, 64, 84])
+  assert(await read("parseFloat(controls.style.getPropertyValue('--hop-progress'))>0"))
+  await p.waitForFunction(() => !game.hop)
+  await p.keyboard.down('ShiftLeft') // key repeat
+  await p.keyboard.up('ShiftLeft')
+  assert.equal(await read('game.hopState'), 'ready')
+  await p.keyboard.down('a')
+  await press('ShiftRight')
+  await p.keyboard.up('a')
+  await p.waitForFunction(() => game.hopState === 'recover')
+  assert(await read('game.x <= 0 && !game.keys.size && !game.hopArmed'))
+  await p.waitForFunction(() => !game.hop)
+  await p.keyboard.down('Shift')
+  assert(await read('game.hopArmed'))
   await press('Escape')
+  await p.keyboard.up('Shift')
+  assert.equal(await read('game.hopArmed'), false)
   await click('confirm', 'home')
+  console.log('✓ 落点键、方向键兼容、左右 Shift、跳步还原与按住防连跳')
   // Work in a fresh save from here, leaving real user data untouched.
   await p.evaluate(() => localStorage.removeItem(saveKey))
   await p.reload()
@@ -91,6 +130,14 @@ async function check() {
   await p.waitForFunction(() => game.phase === 'in' && game.f.t >= game.inputAt)
   assert.equal(await read('game.zone'), 1)
   assert(await read('game.guide.move[0].includes("上台")'))
+  await btn('hop').tap()
+  await btn('move:w').tap()
+  await p.waitForFunction(() => game.hopState === 'recover', null, { timeout: 2500 })
+  assert.deepEqual(await read('[game.z,game.guide.ready,game.stamina]'), [0, true, 84])
+  await btn('aim:2').tap()
+  assert.equal(await read('game.aim'), 1)
+  await btn('aim:1').tap()
+  assert.equal(await read('game.aim'), 0)
   await press('Escape')
   await click('confirm', 'backCoach')
   assert.equal(await read('data.learned.join()'), 'j,l')
@@ -237,24 +284,32 @@ async function check() {
   await p.setViewportSize({ width: 390, height: 844 })
   for (let key of ['lab', 'feed:2', 'start:lab', 'key: ']) await btn(key).tap()
   assert.equal(await p.locator('#controls .action').count(), 20)
-  const up = await btn('move:w').boundingBox()
   const touch = await p.context().newCDPSession(p)
-  await touch.send('Input.dispatchTouchEvent', {
-    type: 'touchStart',
-    touchPoints: [{ x: up.x + up.width / 2, y: up.y + up.height / 2 }],
-  })
+  const pressTogether = async (...actions) => {
+    const boxes = await Promise.all(actions.map((action) => btn(action).boundingBox()))
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: boxes.map((box, id) => ({ id, x: box.x + box.width / 2, y: box.y + box.height / 2 })),
+    })
+  }
+  const releaseAll = () => touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await pressTogether('move:w', 'hop')
   await p.waitForFunction(() => game.zone === 0)
-  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await releaseAll()
+  assert(await read('!!game.hop && !game.keys.size && !fingers.size'))
   await p.waitForFunction(() => game.phase === 'in' && game.f.t > 0.64)
-  await btn('key:i').tap()
+  await pressTogether('aim:0', 'key:i')
+  assert.equal(await read('game.aim'), -1)
   await p.waitForFunction(() => game.phase === 'out', {}, { timeout: 3000 })
+  assert.equal(await read('game.f.land.x'), -0.78)
+  await releaseAll()
   assert((await p.locator('.readout').innerText()).includes('RPM'))
   await btn('pause').tap()
   await click('shop', 'part:0', 'equip:1', 'back', 'resume')
   assert.equal(await read('game.d.kit[0]'), 1)
   await press('Escape')
   await click('confirm', 'home')
-  console.log('✓ 竖屏触摸爆挑、试拍数据显示、暂停调拍')
+  console.log('✓ 单指选向、竖屏多点触控跳步上台、定向爆挑、试拍数据显示、暂停调拍')
   await p.setViewportSize({ width: 1366, height: 768 })
   // Fast-forward simulation between inputs, using the normal DOM key listeners for the rally.
   const finish = () =>
@@ -281,7 +336,7 @@ async function check() {
             x: game.contactX + (game.contactX < 0 ? 0.26 : -0.26),
             z: game.f.ball.depth < 0.44 ? 0 : game.drill === 0 ? 2 : 1,
           }
-          if (game.drill === 1) key(game.target < 0 ? 'ArrowLeft' : 'ArrowRight')
+          if (game.drill === 1) key(game.target < 0 ? 'q' : 'e')
           if (game.f.t > game.inputAt - 0.09 && !game.queue) {
             const b = game.f.ball
             key(
@@ -428,8 +483,9 @@ async function check() {
         for (let idx = 0; idx < panels.length; idx++)
           for (let j = 0; j < idx; j++)
             if (overlaps(panels[idx], panels[j])) issues.push('controls overlap ' + n)
-        for (const action of active)
-          if (action.scrollWidth > action.clientWidth + 2) issues.push('text ' + n + ' ' + action.textContent)
+        for (const action of controls.querySelectorAll('button'))
+          if (action.scrollWidth > action.clientWidth + 2 || action.scrollHeight > action.clientHeight + 2)
+            issues.push('text ' + n + ' ' + action.textContent)
         const buttons = [...controls.querySelectorAll('button')].map((el) => el.getBoundingClientRect())
         if (buttons.some((r) => r.left < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight))
           issues.push('buttons outside')
@@ -517,7 +573,7 @@ async function check() {
             issues.push('bounce mark')
           scale = ratio
         }
-        for (const [feed, depth, side, key] of [
+        for (const [feed, depth, side, key, hop] of [
           ['短球', 0, -0.3, 'i'],
           ['短球', 0, 0.3, 'i'],
           ['高吊', 1, 0.45, 'k'],
@@ -527,11 +583,21 @@ async function check() {
           ['机会球', 1, 0.32, 'x'],
           ['爆冲', 1, 0.4, 'c'],
           ['爆冲', 1, -0.66, 'v'],
+          ['短球', 0, -0.24, 'j', 'air'],
+          ['高吊', 1, 0.32, 'l', 'recover'],
         ]) {
           game = new Match({ mode: 'quick' }, data, (type, arg) => sceneEvent(game, type, arg))
           game.z = depth
           game.launch(1, aiFeed(feed), side)
           game.x = game.contactX + (key === 'o' ? -1.4 : side < 0 ? 0.26 : -0.26)
+          if (hop) {
+            game.x += hop === 'air' ? 0.6 : 1
+            game.keys.add('a')
+            game.input('Shift')
+            game.keys.clear()
+            game.move(hop === 'air' ? game.hop.flight / 2 : game.hop.flight + 0.1)
+            if (game.hopState !== hop) issues.push('hop phase ' + hop)
+          }
           game.f.t = game.inputAt
           game.time = 1.1
           const guide = guideLayout(game, game.guide)
