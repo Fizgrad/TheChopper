@@ -174,8 +174,9 @@ function drawArm(shoulder, elbow, hand, color, bat, palm = 0) {
   }
 }
 function player(t, front, id, p, flip, exhaust, twiddle, edge) {
-  const color = front ? rivals[id][3] : '#ed3240'
-  const hair = front ? rivals[id][4] : '#19233e'
+  const rival = id === rivals.length ? coach : rivals[id]
+  const color = front ? rival[3] : '#ed3240'
+  const hair = front ? rival[4] : '#19233e'
   const twist = Math.cos(twiddle * Math.PI)
   const backFace = p.cross > 0.5 ? !flip : flip
   const bat = {
@@ -197,6 +198,13 @@ function player(t, front, id, p, flip, exhaust, twiddle, edge) {
   // From the rear it disappears behind the shirt and head, never over the 7.
   if (!front) playingArm()
   drawShirt(p, front, color)
+  if (front && rival === coach) {
+    c.save()
+    c.translate(...p.chest)
+    path('M-16 -6L2 21L16 -6', null, '#ffb71d', 3.2)
+    path('M-6 19L8 19L9 24H4Q-2 33 -6 24Z', '#ffe653', ink, 1.7)
+    c.restore()
+  }
   drawHead(t, front, id, color, hair, exhaust, p)
   if (front && p.palm >= 0.5) freeArm()
   if (front) playingArm()
@@ -291,6 +299,26 @@ function drawHead(t, front, id, color, hair, exhaust, p) {
     oval(-45 + 8 * p.set, 12, 7, 10, skin, ink)
     c.restore()
   }
+  if (front && id === rivals.length) {
+    // Coach Zhou's silver hair, reading glasses and moustache.
+    path(
+      'M-46 -4L-51 -24Q-56 -50 -18 -51L-26 -62Q-11 -65 0 -57Q27 -67 48 -45L39 -45Q58 -30 44 -2L40 6L33 -20Q5 -33 -28 -21L-39 7Z',
+      '#94aaba',
+      ink,
+      3,
+    )
+    path('M-45 -38Q-29 -54 -7 -48L-14 -56Q16 -50 27 -39Q7 -47 -29 -33L-18 -41Z', '#e2f6ff', null)
+    path('M-41 -25Q-19 -8 19 -27Q-8 -5 -41 -18Z', '#56728b', null)
+    c.save()
+    c.translate(-p.gaze * 5, 0)
+    for (const s of [-1, 1]) {
+      oval(s * 20, 11, 15, 14, '#9adfff27', ink, 3.3)
+      line([s * 20 - 8, 12], [s * 20, 3], '#ffffffab', 2.1)
+    }
+    line([-5, 10], [5, 10], ink, 3.2)
+    path('M-17 30Q-9 20 0 24Q10 20 17 30Q7 33 0 29Q-6 33 -17 30Z', hair, ink, 1.5)
+    c.restore()
+  }
   if (front && id === 2) {
     c.save()
     c.translate(-p.gaze * 5, 0)
@@ -372,7 +400,19 @@ function resize() {
   canvas.width = w * dpr
   canvas.height = h * dpr
   const portrait = w / h <= 1.08
-  viewport = { w, h, dpr, portrait }
+  viewport = { w, h, dpr, portrait, fit: 1 }
+  fitCourt()
+}
+// Measure only when the controls or viewport change. Use the same scale at
+// all three distances so dragging along the ground stays invertible.
+function fitCourt() {
+  viewport.fit = 1
+  const pads = document.querySelectorAll('#controls > div')
+  if (!pads.length) return
+  const limit = Math.min(...Array.from(pads, (pad) => pad.getBoundingClientRect().top))
+  if (!limit) return
+  const { netY, sy } = courtCamera(2, true)
+  viewport.fit = clamp((limit - netY - 2) / (sy * (footY(2) - 341 + 16 * playerScale(2))), 0.6, 1)
 }
 // The three lanes, player, camera and drag input share one ground projection.
 // The near stance is behind the front wheels (world y=609).
@@ -381,7 +421,7 @@ const laneWidth = (depth) => 312 + 62 * depth
 const playerScale = (depth) => 1.08 + 0.16 * depth
 function courtCamera(depth, motion) {
   const { w, h, portrait } = viewport
-  const zoom = motion ? 0.8 - 0.08 * depth : 0.64
+  const zoom = (motion ? 0.8 - 0.08 * depth : 0.64) * viewport.fit
   const netY = h * (portrait ? 0.385 : 0.371)
   const widthCap = motion ? Infinity : w / (2 * (laneWidth(2) * courtLimit + playerScale(2) * 118))
   const sx = Math.min(
@@ -429,25 +469,24 @@ function sceneEvent(g, type, arg) {
     if (b.chanceHit && g.d.motion) shake = g.time + 0.15
     if (!g.practice || !front)
       fx.push({ start: g.time, xy, big: b.chanceHit, hit: true, color: b.offensive ? '#ffb000' : '#caffff' })
-    tone(b.offensive ? 530 : 840, 0.09, 0.12, 180, 'triangle', delay)
-    tone(1330, 0.045, 0.06, 680, 'sine', delay)
-    if (b.chance) {
-      tone(780, 0.12, 0.09, 1060, 'sine', 0.08)
-      tone(1340, 0.23, 0.06, 1340, 'sine', 0.18)
-    }
+    racketSound(b, front, arg.from.x, delay)
   }
   if (type === 'bounce') {
     const confirmed = g.phase === 'out' && arg.z < 0
     fx.push({ start: g.time, xy: surface(arg.x, arg.z), confirmed, color: confirmed ? '#7affc5' : '#fff' })
-    tone(600, 0.07, 0.061, 350)
+    playImpact('table', {
+      level: (arg.z < 0 ? 0.66 : 0.8) + Math.min(0.17, g.f.ball.speed / 450),
+      pitch: 0.892 + g.f.ball.speed / 460 + Math.abs(arg.x) * 0.055,
+      pan: arg.x * 0.39,
+    })
   }
   if (type === 'net') {
     fx.push({ start: g.time, xy: ballProjector(g)(arg.x, arg.z, arg.y), hit: true, color: '#ff9863' })
-    tone(230, 0.1, 0.07, 105, 'triangle')
+    playImpact('net', { pan: arg.x * 0.32 })
   }
-  if (type === 'toss') tone(340, 0.24, 0.034, 880, 'triangle')
-  if (type === 'flip') tone(380, 0.13, 0.08, 1250, 'triangle')
-  if (type === 'point') {
+  if (type === 'toss') playImpact('toss')
+  if (type === 'flip') playImpact('f', { pan: g.x * 0.3 })
+  if (type === 'point' && !g.practice && !g.coaching) {
     for (let i = 0; i < 3; i++)
       tone(arg === 0 ? [523, 660, 784][i] : [390, 330, 261][i], 0.24, 0.064, undefined, 'sine', i * 0.09)
   }
@@ -473,6 +512,12 @@ function strokeTarget(g, front, point) {
     advance: Math.max(0, (y - minFeet) / heightScale),
   }
 }
+function suggestedKey(g, s) {
+  if (s.key) return s.key === 'f' ? 'j' : s.key
+  if (g.f.ball.chance && !g.stanceIssue('l', s.point.x)) return g.canUse('x') ? 'x' : 'l'
+  if (g.f.ball.depth < 0.44 && g.canUse('i') && !g.stanceIssue('i', s.point.x)) return 'i'
+  return s.point.x < g.x ? 'j' : 'l'
+}
 function strokeCue(g, front) {
   const last = swings[+front]
   if (last && g.time - last.start < 0.52) return { ...last, time: g.time - last.start }
@@ -488,12 +533,11 @@ function strokeCue(g, front) {
   if (!front && g.phase === 'in') {
     const s = g.guide
     if (s.move || s.late) return null
-    const incoming = g.f.ball
-    const key = s.key || (incoming.chance ? 'l' : incoming.depth < 0.44 ? 'i' : 'j')
+    const key = suggestedKey(g, s)
     return {
       ...strokeTarget(g, false, s.point),
       time: Math.min(0, (g.f.t - s.at) * g.f.duration),
-      kind: plannedStroke(key, g.zone, incoming.chance),
+      kind: plannedStroke(key, g.zone),
       back: backhand(key, s.point.x < g.x),
       waiting: !g.queue,
     }
@@ -545,7 +589,7 @@ function matchPose(g, front) {
   const previous = poses[index]
   const cue = strokeCue(g, front)
   const receiving = g.phase === (front ? 'out' : 'in')
-  const name = receiving ? cue?.kind + '/' + !!cue?.back : g.phase
+  const name = receiving ? cue?.kind + '/' + !!cue?.back + '/' + !!cue?.waiting : g.phase
   const pose = athletePose(g.time, front, g.footwork[index], cue)
   let blend = previous?.blend
   if (previous?.name !== name) {
@@ -570,7 +614,7 @@ function actor(g, front, override) {
     player(
       g.time,
       front,
-      g.ai,
+      g.coaching || g.tutorial ? rivals.length : g.ai,
       override || matchPose(g, front),
       !front && g.flip,
       front ? g.aiStamina < 26 || g.stunned : g.stamina < 25,
@@ -709,20 +753,25 @@ function guideLayout(g, s) {
   return { cx, cy, px, py, radius, side, k }
 }
 function guideText(g, s) {
-  if (g.notice && (s.early || g.tutorial)) return g.notice
+  if (g.notice) return g.notice
+  if (s.move && !g.lessonKey && g.drill < 0) {
+    if (s.move === reachIssues.forehand) return '← 左移或按 J'
+    if (s.move === reachIssues.backhand) return '右移或按 L →'
+  }
   if (s.move) return s.move[0]
   if (s.late) return '已错过'
   if (s.only) return s.key === 'i' ? '仅 I 爆挑' : '仅 O 救险'
-  if (g.queue) return '已备 ' + shots[g.queue.key]
-  if (g.tutorial && s.ready) {
-    if (g.lesson === 1 && !g.twiddled) return 'F 倒板'
-    return s.key.toUpperCase() + ' ' + shots[s.key]
-  }
+  if (g.queue) return '已备 ' + techniques[g.queue.key].short
+  if (g.lessonKey && (s.ready || g.lessonKey === 'f'))
+    return g.lessonKey.toUpperCase() + ' ' + techniques[g.lessonKey].name
   if (g.drill === 4) return s.ready ? '判断旋转' : '看拖尾'
   if (g.drill === 3) return 'O 放高球'
-  if (g.f.ball.chance) return s.ready ? 'L 反攻！' : '机会球'
-  if (g.f.ball.depth < 0.44) return s.ready ? 'I 爆挑！' : '短球'
-  return s.ready ? '击球！' : g.f.ball.label
+  if (g.drill === 1) return 'I 反手爆挑'
+  if (s.ready) {
+    const key = suggestedKey(g, s)
+    return key.toUpperCase() + ' ' + techniques[key].short
+  }
+  return g.f.ball.label
 }
 function drawGuide(g, s, layout) {
   const { cx, cy, px, py, radius, side, k } = layout
@@ -913,4 +962,75 @@ function renderGame(g, lead) {
   // Stroke names and impact effects should never hide the ball in flight.
   if (g.phase !== 'point' && g.phase !== 'over') drawBall(g, f, lead?.toss)
   c.restore()
+}
+
+// A slow demonstration uses the same joints and bat path as live rallies.
+function coachDemo(el, key) {
+  const course = techniques[key]
+  const stroke = key === 'f' ? 'j' : key
+  const back = backhand(stroke, course.x < 0, !course.feed)
+  const kind = course.feed ? plannedStroke(stroke, course.feed === '短球' ? 0 : 1) : 'serve'
+  const dx = back ? -103 : 103,
+    dy = key === 'x' ? -133 : -98
+  const animate = data.motion && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  const start = performance.now()
+  function frame(now) {
+    if (!el.isConnected) return
+    const time = animate ? ((now - start) % 2580) / 2050 - 0.59 : -0.015
+    const toss = clamp(1 + time / 0.5, 0, 1)
+    const pose = athletePose(2 + time, true, null, {
+      kind,
+      back,
+      time: kind === 'serve' ? Math.max(-0.14, time) : time,
+      dx,
+      dy,
+      toss,
+    })
+    const screen = c
+    c = el.getContext('2d')
+    c.clearRect(0, 0, el.width, el.height)
+    c.save()
+    c.lineCap = c.lineJoin = 'round'
+    c.scale(1.76, 1.76)
+    c.translate(153 + (back ? -21 : 21), 219)
+    player(
+      2 + time,
+      true,
+      rivals.length,
+      pose,
+      key === 'f',
+      false,
+      key === 'f' ? clamp((time + 0.46) * 5, 0, 1) : 1,
+      undefined,
+    )
+    const ballAt = (t) => {
+      if (kind === 'serve' && t < 0) {
+        const u = clamp(1 + t / 0.5, 0, 1)
+        return [-dx, dy - Math.sin(u * Math.PI) * (key === '3' ? 88 : 47)]
+      }
+      const h = ['chop', 'side', 'touch'].includes(kind)
+        ? 82
+        : kind === 'smash'
+          ? -96
+          : kind === 'lob'
+            ? 540
+            : 264
+      return [-dx * (1 - 4.5 * Math.abs(t)), dy - (t > 0 ? h : -310) * t + t * t * 470]
+    }
+    if (time > -0.54 && time < 0.54) {
+      c.globalAlpha = clamp((0.54 - Math.abs(time)) * 10, 0, 1)
+      for (let i = 3; i > 0; i--) oval(...ballAt(time - i * 0.019), 7 - i, 7 - i, '#ffdb658a')
+      const [x, y] = ballAt(time)
+      oval(x, y, 7, 7, '#ffcf2a', ink, 1.8)
+      oval(x - 2, y - 2.4, 2.7, 2.5, '#fff')
+      if (time > 0 && time < 0.13) {
+        c.globalAlpha = 1 - time / 0.13
+        oval(x, y, 7 + time * 182, 7 + time * 182, null, '#fff', 3)
+      }
+    }
+    c.restore()
+    c = screen
+    if (animate) requestAnimationFrame(frame)
+  }
+  frame(start)
 }

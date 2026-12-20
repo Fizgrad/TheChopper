@@ -19,12 +19,12 @@ const center = (p) => [
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])
 
 test('击球手法和引拍用同一个正反手判断', () => {
-  for (const key of ['j', 'k', 'h', 'u', 'o']) {
+  for (const key of ['k', 'h', 'u', 'o']) {
     assert(backhand(key, true))
     assert(!backhand(key, false))
   }
-  for (const key of ['i', 'b', 'y', 'n', 'm']) assert(backhand(key, false))
-  for (const key of ['l', 'v', 'p']) assert(!backhand(key, true))
+  for (const key of ['j', 'i', 'b', 'y', 'n', 'm']) assert(backhand(key, false))
+  for (const key of ['l', 'v', 'p', 'x', 'c']) assert(!backhand(key, true))
   assert(!backhand('j', true, true))
 })
 test('双方反手都由右肩发起，左侧引拍，右脚在前，向前下方削到膝侧再还原', () => {
@@ -107,7 +107,12 @@ test('六种对手在引拍和实际出拍时保持同一侧，侧身型及高�
   for (let ai = 0; ai < 6; ai++)
     for (const aim of [-1, 1])
       for (const key of ['j', 'o']) {
-        const g = new Match({ mode: 'quick', ai }, fresh(), undefined, () => 0.8)
+        const g = new Match(
+          { mode: 'quick', ai },
+          { ...fresh(), learned: ['j', 'l', 'o'] },
+          undefined,
+          () => 0.8,
+        )
         g.z = 1
         g.launch(1, aiFeed('爆冲'), 0.45)
         g.x = g.contactX - 0.26
@@ -132,4 +137,15 @@ test('临时侧身会经过中间站位并完整落到新动作的球拍中心',
   assert(mid.rootX > a.rootX - 150 && mid.rootX < b.rootX + 150)
   assert(dist(center(changeStance(a, b, 0)), center(a)) < 1e-6)
   assert(dist(center(changeStance(a, b, 1)), center(b)) < 1e-6)
+})
+test('读球时脚下站位固定，只有主动扣杀才出现高举动作', () => {
+  for (const back of [false, true]) {
+    for (const time of [-0.28, -0.14, 0]) {
+      const p = athletePose(1, false, null, { kind: 'drive', dx: 156, dy: -140, waiting: true, back, time })
+      assert.equal(p.rootX, 0)
+      assert.equal(p.rootY, 0)
+    }
+  }
+  assert.equal(strokeStyle({ key: 'l', offensive: true, chanceHit: true }), 'drive')
+  assert.equal(strokeStyle({ key: 'x', offensive: true, chanceHit: true }), 'smash')
 })

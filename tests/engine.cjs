@@ -1,9 +1,23 @@
 const { readFileSync } = require('node:fs')
 const vm = require('node:vm')
 const assert = require('node:assert/strict')
-const { Match, fresh, position, aiFeed, rubber, strike, shots, serves, ladder } = vm.runInNewContext(
+const {
+  Match,
+  fresh,
+  position,
+  aiFeed,
+  rubber,
+  strike,
+  shots,
+  serves,
+  courseKeys,
+  readSave,
+  techniques,
+  backhand,
+  missingCourse,
+} = vm.runInNewContext(
   ['model.js', 'engine.js'].map((f) => readFileSync(f, 'utf8')).join('\n') +
-    '\n;({Match,fresh,position,aiFeed,rubber,strike,shots,serves,ladder})',
+    '\n;({Match,fresh,position,aiFeed,rubber,strike,shots,serves,courseKeys,readSave,techniques,backhand,missingCourse})',
 )
 function test(name, fn) {
   fn()
@@ -12,19 +26,26 @@ function test(name, fn) {
 function rng(seed = 4) {
   return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
 }
-function create(options = {}, d = fresh(), seed = 1) {
+const trained = () => ({ ...fresh(), learned: [...courseKeys] })
+function create(options = {}, d = trained(), seed = 1) {
   return new Match({ mode: 'quick', ...options }, d, undefined, rng(seed))
+}
+// This test player supplies explicit movement, the same as holding a drag.
+function positionForBall(g) {
+  const short = g.f.ball.depth < 0.44
+  const z = short ? 0 : g.drill === 0 ? 2 : 1
+  g.pointer = { x: g.contactX + (g.contactX < 0 ? 0.26 : -0.26), z }
 }
 function pick(g) {
   if (g.phase === 'ready') {
+    g.pointer = null
     if (g.drill === 2) {
       g.input('f')
       g.input(g.taskSpin)
     } else g.input(' ')
   }
   if (g.phase !== 'in') return
-  if (g.drill === 0 && g.trials % 2) g.keys.add('s')
-  else g.keys.clear()
+  positionForBall(g)
   if (g.drill === 1) g.aim = Math.sign(g.target)
   if (g.f.t < g.inputAt - 0.08 || g.queue) return
   const b = g.f.ball
@@ -65,7 +86,7 @@ test('长胶借转、反胶主动摩擦、生胶弹击、海绵增速', () => {
         serving: false,
       })
   assert(take('爆冲').spin < take('平击').spin - 3000)
-  assert(take('平击', 'j', false).spin < -4000)
+  assert(take('平击', 'c', false).spin < -4000)
   assert(Math.abs(take('爆冲', 'k').spin) < 300)
   const soft = take('短球', 'i')
   d.kit[2] = 6
@@ -80,12 +101,13 @@ test('所有手法在落点触台，过网不穿网', () => {
       for (let flip of [true, false])
         for (const t of [0.76, 0.9, 1.12]) {
           const g = create({ mode: 'lab' })
-          g.start()
+          g.launch(1, aiFeed(key === 'x' ? '机会球' : '爆冲'), -0.58)
           g.z = zone
           g.f.t = t
           g.flip = flip
           g.hit(key, 1, false)
           const f = g.f
+          assert.equal(f.ball.key, key)
           assert.equal(position(f, f.bounce).y, 0)
           const cross = f.from.z / (f.from.z - f.land.z)
           assert(position(f, cross * f.bounce).y > 0.319, key)
@@ -98,7 +120,7 @@ test('所有手法在落点触台，过网不穿网', () => {
   for (const key in serves) {
     const g = create()
     g.start(key)
-    if (key === 'l') {
+    if (key === '3') {
       assert.equal(g.phase, 'toss')
       g.input('f')
       for (let j = 0; j < 32; j++) g.run(0.02)
@@ -158,7 +180,6 @@ test('完成每项八球训练，试拍室连续供球', () => {
 })
 test('提前挥拍提示、近台限制、手动失位、放高球救险', () => {
   const g = create({ mode: 'lab', feed: 0 })
-  g.d.assist = false
   g.start()
   g.input('j')
   assert(g.notice)
@@ -178,7 +199,7 @@ test('提前挥拍提示、近台限制、手动失位、放高球救险', () =>
 test('六类对手、四档难度、所有赛制都能完成', () => {
   for (let ai = 0; ai < 6; ai++)
     for (let diff = 0; diff < 4; diff++) {
-      const g = complete(create({ ai, diff, games: 1 + 2 * diff }, fresh(), ai * 7 + diff))
+      const g = complete(create({ ai, diff, games: 1 + 2 * diff }, trained(), ai * 7 + diff))
       assert(g.sets.includes(g.need))
       assert(
         g.history.every((s) => {
@@ -207,34 +228,41 @@ test('交替旋转配合反攻，效果优于重复相同手法', () => {
     let smart = 0,
       same = 0
     for (let seed = 0; seed < 6; seed++) {
-      const g = complete(create({ ai, diff: 2 }, fresh(), seed))
+      const g = complete(create({ ai, diff: 2 }, trained(), seed))
       smart += g.points[0] - g.points[1]
-      const h = complete(create({ ai, diff: 2 }, fresh(), seed), (g) => {
-        if (g.phase === 'ready' || (g.phase === 'in' && g.f.t > g.inputAt - 0.08 && !g.queue)) g.input('j')
+      const h = complete(create({ ai, diff: 2 }, trained(), seed), (g) => {
+        if (g.phase === 'ready') g.input(' ')
+        if (g.phase !== 'in') return
+        positionForBall(g)
+        if (g.f.t > g.inputAt - 0.08 && !g.queue) g.input('j')
       })
       same += h.points[0] - h.points[1]
     }
     assert(smart > same, 'ai ' + ai)
   }
 })
-test('教学在击球点等待，必须倒板后才能继续第二板', () => {
-  const g = create({ mode: 'tutorial' })
+test('入门教学只要求初始两招，必须手动左右跑位并上台', () => {
+  const g = create({ mode: 'tutorial' }, fresh())
   g.start()
-  const wait = () => {
+  for (const [step, key] of ['j', 'l', 'j', 'l'].entries()) {
     for (let i = 0; i < 250; i++) g.run(0.02)
-  }
-  for (let key of ['j', 'k', 'l', 'i']) {
-    wait()
     assert.equal(g.phase, 'in')
-    if (key === 'k') {
-      g.input('k')
-      wait()
-      assert.equal(g.lesson, 1)
-      g.input('f')
+    assert.equal(g.f.t, g.inputAt)
+    if (step >= 2) {
+      assert(g.guide.move)
+      if (step === 3) assert(g.guide.move[0].includes('上台'))
+      g.pointer = { x: step === 2 ? -0.73 : 0, z: step === 2 ? 1 : 0 }
+      for (let i = 0; i < 50; i++) g.run(0.015)
+      g.pointer = null
     }
+    assert(g.guide.ready)
+    g.input(key === 'j' ? 'l' : 'j')
+    assert.equal(g.phase, 'in')
     g.input(key)
+    assert.equal(g.phase, 'out')
+    assert.equal(g.f.ball.back, key === 'j')
   }
-  wait()
+  for (let i = 0; i < 100; i++) g.run(0.02)
   assert.equal(g.phase, 'over')
   assert.equal(g.lesson, 4)
 })
@@ -293,7 +321,6 @@ test('同样的来球，下降期切削的转速高于上升期', () => {
 test('退台后大角球继续向外飞，左右两侧均可跑到边线外', () => {
   for (const side of [-1, 1]) {
     const g = create({ mode: 'lab' })
-    g.d.assist = false
     g.botX = -side * 0.68
     g.launch(1, aiFeed('爆冲'), side * 0.92)
     g.z = 0
@@ -315,7 +342,7 @@ test('退台后大角球继续向外飞，左右两侧均可跑到边线外', ()
     assert.deepEqual(g.f.from, expected)
   }
 })
-test('发球站位与第一跳均合法，手动退台可覆盖辅助回位', () => {
+test('发球站位与第一跳均合法，发球后不会自动退台', () => {
   const g = create()
   assert.equal(g.zone, 0)
   g.keys.add('s')
@@ -327,10 +354,10 @@ test('发球站位与第一跳均合法，手动退台可覆盖辅助回位', ()
   assert(p.z <= 1 && p.z > 0 && Math.abs(p.y) < 0.0001)
   while (g.phase === 'out') g.run(0.01)
   assert.equal(g.zone, 2)
-  const auto = create()
-  auto.start()
-  while (auto.phase === 'out') auto.run(0.01)
-  assert.equal(auto.zone, 1)
+  const idle = create()
+  idle.start()
+  while (idle.phase === 'out') idle.run(0.01)
+  assert.equal(idle.zone, 0)
 })
 test('左右场外发球的第一跳仍在己方半台，第二跳落在对方半台', () => {
   for (const x of [-1.58, 1.58])
@@ -355,7 +382,6 @@ test('绿区两端、中心和末帧按键使用同一触球时刻，换帧率�
       for (const part of [0, 0.25, 0.5, 0.98, 1])
         for (const tick of [0.008, 0.016, 0.05]) {
           const g = create()
-          g.d.assist = false
           g.z = feed === '短球' ? 0 : depth
           g.launch(1, aiFeed(feed), 0.55)
           g.x = g.contactX - 0.23
@@ -376,7 +402,6 @@ test('绿区两端、中心和末帧按键使用同一触球时刻，换帧率�
 test('横向失位和短球离台时不亮绿，来得及补位可以接住', () => {
   for (const dir of [-1, 1]) {
     const g = create()
-    g.d.assist = false
     g.z = 1
     g.x = -dir * 1.3
     g.launch(1, aiFeed('平击'), dir * 0.91)
@@ -390,7 +415,6 @@ test('横向失位和短球离台时不亮绿，来得及补位可以接住', ()
     g.run(0.01)
     assert.equal(g.phase, 'out')
     const short = create()
-    short.d.assist = false
     short.z = 1
     short.launch(1, aiFeed('短球'), dir * 0.2)
     short.f.t = short.inputAt
@@ -403,7 +427,6 @@ test('横向失位和短球离台时不亮绿，来得及补位可以接住', ()
 })
 test('过了普通绿区只能使用仍然有效的救险手法，过期不再亮绿', () => {
   const g = create()
-  g.d.assist = false
   g.launch(1, aiFeed('爆冲'), 0.15)
   g.f.intercept = g.inputAt
   g.f.t = g.receive().close + 0.001
@@ -420,7 +443,7 @@ test('落台后不会再随机判抢攻失误，危险强攻会收到真实反�
     let bounce = 0
     const g = new Match(
       { mode: 'quick' },
-      fresh(),
+      trained(),
       (type) => {
         if (type === 'bounce') bounce++
       },
@@ -451,11 +474,11 @@ test('对手下网和出界各自有一板球路，结束前不得分、不触�
     const events = []
     const g = new Match(
       { mode: 'quick' },
-      fresh(),
+      trained(),
       (type) => events.push(type),
       () => 0,
     )
-    g.launch(1, aiFeed('爆冲'), 0.3)
+    g.launch(1, aiFeed('爆冲'), -0.3)
     g.f.t = g.inputAt
     g.x = 0
     g.aiStamina = 0
@@ -502,7 +525,7 @@ test('身后球提示退台，接一板后才能重新选择新的回球纵深',
   g.z = 1
   assert(g.guide.move[0].includes('后退'))
   g.z = 2
-  g.input('j')
+  g.input('c')
   while (g.phase === 'out') g.run(0.01)
   assert.equal(g.phase, 'in')
   g.z = 0
@@ -521,5 +544,228 @@ test('轮换第十三次回击必须实际落台才计分', () => {
     assert.equal(g.winner, hitter)
     assert.equal(g.total, 21)
     assert.equal(g.phase, 'point')
+  }
+})
+test('新档和旧档只带两招，迁移保留器材和属性，拒绝非法课程', () => {
+  const d = fresh()
+  assert.equal(d.learned.join(), 'j,l')
+  assert.equal(courseKeys.length, 20)
+  assert.equal(new Set(courseKeys).size, 20)
+  assert.equal(Object.keys(techniques).length, 20)
+  const old = {
+    ...d,
+    xp: 735,
+    name: '老削手',
+    skills: [4, 4, 4, 4, 4],
+    assist: true,
+    owned: [0, 4, 5, 8],
+    kit: [0, 8, 5, 2, 0],
+    matches: 91,
+  }
+  delete old.learned
+  const save = readSave(old)
+  assert.equal(save.learned.join(), 'j,l')
+  assert(!('assist' in save))
+  for (const key of ['xp', 'name', 'skills', 'owned', 'kit', 'matches']) assert.deepEqual(save[key], old[key])
+  assert.equal(readSave(trained()).learned.length, courseKeys.length)
+  for (const learned of [
+    ['j'],
+    ['j', 'l', 'j'],
+    ['j', 'l', 'z'],
+    ['j', 'l', 1],
+    ['j', 'l', 'constructor'],
+    'jl',
+    null,
+  ])
+    assert.throws(() => readSave({ ...d, learned }))
+  assert.equal(missingCourse(d, 0), undefined)
+  assert.equal(missingCourse(d, 1), 'i')
+  assert.equal(missingCourse(d, 2), 'f')
+  assert.equal(missingCourse({ ...d, learned: [...d.learned, 'f'] }, 2), '1')
+  for (let n = 0; n < 5; n++) assert.equal(missingCourse(trained(), n), undefined)
+})
+test('任何模式都不能用未学的技术，普通开球不借用进阶发球', () => {
+  for (const mode of ['lab', 'quick', 'tutorial', 'career', 'challenge', 'train']) {
+    const g = create({ mode, drill: 0, feed: 0 }, fresh())
+    g.d.skills.fill(4)
+    for (const k of courseKeys) {
+      g.input(k)
+      assert.equal(g.phase, 'ready')
+      if (serves[k]) {
+        g.start(k)
+        g.hit(k, 1, true)
+        assert.equal(g.phase, 'ready')
+      }
+    }
+    assert(!g.flip)
+    g.input('Enter')
+    if (!g.server) {
+      assert.equal(g.f.ball.label, '基础开球')
+      assert.equal(g.f.ball.spin, 0)
+    }
+    g.reset()
+    g.launch(1, aiFeed('机会球'), 0.22)
+    g.f.t = g.inputAt
+    for (const k of courseKeys.filter((k) => !g.d.learned.includes(k))) {
+      g.input(k)
+      if (shots[k]) g.hit(k, 1, false)
+      assert(!g.flip)
+      assert.equal(g.phase, 'in')
+      assert(!g.queue)
+    }
+  }
+  for (const k of ['j', 'l']) {
+    for (const side of [-1, 1]) {
+      const g = create({}, fresh())
+      g.launch(1, aiFeed('机会球'), 0.18 * side)
+      g.f.t = g.inputAt
+      g.input(k)
+      assert.equal(g.f.ball.back, k === 'j')
+      assert.equal(g.f.ball.type, k === 'j' ? '长胶' : '反胶')
+      if (k === 'l') assert.equal(g.f.ball.label, '正手拉球')
+    }
+  }
+  const g = create()
+  g.launch(1, aiFeed('爆冲'), 0.25)
+  g.f.t = g.inputAt
+  g.input('x')
+  assert.equal(g.phase, 'in')
+  assert(g.notice.includes('机会球'))
+})
+test('无论旧档标记、球路、倒板与出球，零输入均不会自动跑位', () => {
+  for (const mode of ['quick', 'tutorial', 'lab', 'coach', 'train', 'career', 'challenge']) {
+    for (const feed of ['爆冲', '短球', '机会球']) {
+      const g = create({ mode, course: 'j', drill: 0 }, { ...trained(), assist: true })
+      g.z = 1.53
+      g.x = -1.05
+      g.launch(1, aiFeed(feed), 0.83)
+      for (let frame = 0; frame < 300 && g.phase === 'in'; frame++) {
+        g.run(0.012)
+        assert.equal(g.x, -1.05)
+        assert.equal(g.z, 1.53)
+        assert.equal(g.footwork[0].stride, 0)
+      }
+      if (g.practice || g.coaching) {
+        g.finish(1, '')
+        g.run(0.88)
+        assert.equal(g.x, -1.05)
+        assert.equal(g.z, 1.53)
+      }
+    }
+  }
+  const g = create({ mode: 'lab' }, { ...trained(), assist: true })
+  Object.assign(g, { x: 1.1, z: 1.55 })
+  g.launch(1, aiFeed('爆冲'), 0.63)
+  g.f.t = g.inputAt
+  g.input('f')
+  g.input('j')
+  assert.equal(g.phase, 'out')
+  for (let i = 0; i < 180; i++) {
+    g.run(0.014)
+    assert.equal(g.x, 1.1)
+    assert.equal(g.z, 1.55)
+  }
+})
+test('周教练全部 20 门课均须实打 3 个有效球，课内借用不会直接写入存档', () => {
+  for (const k of courseKeys) {
+    const d = fresh(),
+      events = []
+    const g = new Match({ mode: 'coach', course: k }, d, (t, v) => events.push([t, v]), rng())
+    assert.equal(g.canUse(k), true)
+    assert.equal(g.canUse(k === 'f' ? 'k' : 'f'), false)
+    for (let round = 0; round < 3; round++) {
+      if (round > 0) g.run(0.9)
+      if (serves[k]) {
+        g.input(' ')
+        assert.equal(g.phase, 'ready')
+        g.input(k)
+        while (g.phase === 'toss') g.run(0.01)
+      } else {
+        if (!round) g.input(' ')
+        assert.equal(g.phase, 'in')
+        if (!round) {
+          for (let i = 0; i < 260; i++) g.run(0.01)
+          assert.equal(g.f.t, g.inputAt)
+          assert.equal(g.zone, 1)
+        }
+        if (k === 'v' && !round) {
+          assert(g.guide.move)
+          g.keys.add('a')
+          for (let i = 0; i < 17; i++) g.run(0.01)
+          g.keys.clear()
+        }
+        if (techniques[k].feed === '短球') {
+          if (!round) assert(g.guide.move[0].includes('上台'))
+          g.keys.add('w')
+          for (let i = 0; i < 36; i++) g.run(0.01)
+          g.keys.clear()
+        }
+        while (g.f.t < g.inputAt) g.run(0.01)
+        g.input(k === 'l' ? 'j' : 'l')
+        assert.equal(g.phase, 'in')
+        if (k === 'f') {
+          g.input('j')
+          assert.equal(g.phase, 'in')
+          g.input('f')
+          assert(g.twiddled)
+        }
+        g.input(k === 'f' ? 'j' : k)
+      }
+      assert.equal(g.phase, 'out', k)
+      assert.equal(g.f.ball.key, k === 'f' ? 'j' : k)
+      assert.equal(g.f.ball.back, backhand(g.f.ball.key, g.f.from.x < g.x, !!serves[k]))
+      if (k === 'f') assert(g.f.ball.flipUsed)
+      g.run(g.f.duration * (g.f.bounce - 0.01))
+      assert.equal(g.success, round)
+      while (g.phase === 'out') g.run(0.01)
+      assert.equal(g.success, round + 1)
+      assert.equal(g.phase, round === 2 ? 'over' : 'point')
+      assert.equal(d.learned.join(), 'j,l')
+    }
+    assert.equal(events.filter(([e, win]) => e === 'end' && win).length, 1)
+    assert.equal(g.trials, 3)
+    assert.equal(events.filter(([e]) => e === 'bounce').length, 6)
+  }
+})
+test('跟练可漏接重试，未学放高球和爆挑时不提示这些补救动作', () => {
+  const g = create({ mode: 'coach', course: 'c' }, fresh())
+  g.start()
+  while (g.f.t < g.inputAt) g.run(0.016)
+  g.input('c')
+  while (g.phase === 'out') g.run(0.016)
+  g.run(1)
+  while (g.phase === 'in') g.run(0.016)
+  assert.equal(g.phase, 'point')
+  assert.equal(g.trials, 2)
+  assert.equal(g.success, 1)
+  g.run(1)
+  assert.equal(g.phase, 'in')
+  assert.equal(g.lessonKey, 'c')
+  for (const feed of ['短球', '爆冲']) {
+    const h = create({}, fresh())
+    h.d.skills.fill(4)
+    h.launch(1, aiFeed(feed), 0.15)
+    h.f.t = h.receive().close + 0.001
+    assert(!h.guide.only && !h.guide.ready)
+  }
+})
+test('偏侧来球不会自动跨到另一边，提示换手后仍可立即回击', () => {
+  for (const sign of [-1, 1]) {
+    const g = create({}, fresh())
+    g.z = 1
+    g.launch(1, aiFeed('爆冲'), 0.45 * sign)
+    g.f.t = g.inputAt
+    const wrong = sign < 0 ? 'l' : 'j'
+    const right = sign < 0 ? 'j' : 'l'
+    assert(g.guide.ready)
+    assert(g.receive(wrong).move)
+    g.input(wrong)
+    assert.equal(g.phase, 'in')
+    assert(g.guide.move[0].includes(sign < 0 ? '左' : '右'))
+    assert.equal(g.x, 0)
+    g.input(right)
+    assert.equal(g.phase, 'out')
+    assert.equal(g.x, 0)
+    assert.equal(g.f.ball.key, right)
   }
 })

@@ -24,12 +24,160 @@ const rivals = [
 const stages = ['校园选拔赛', '城市公开赛', '全国锦标赛', '洲际巡回赛', '世界总决赛']
 const ladder = [0, 2, 4, 1, 5]
 const skills = [
-  ['步伐', '加快移动和还原，降低跨步消耗', '瞬步上台', '滑步救险'],
-  ['正手削球', '提升切削摩擦，降低弧线', '贴网低削', '兜拐侧削'],
-  ['反手削球', '提升借转倍率与隐蔽性', '高速倒板', '鬼影不转'],
-  ['正手反攻', '加快反拉，扩大机会窗口', '侧身抢攻', '绝杀暴扣'],
-  ['反手爆挑', '增加弹速，减轻下旋干扰', '霸王硬挑', '大角变线'],
+  ['步伐', '加快移动和还原，降低跨步消耗', '冲台加速', '跨步更稳'],
+  ['正手削球', '提升切削摩擦，降低弧线', '弧线更低', '侧旋增强'],
+  ['反手削球', '提升借转倍率与隐蔽性', '倒板提速', '不转更隐蔽'],
+  ['正手反攻', '加快拉球，扩大机会窗口', '侧身更稳', '机会球必杀'],
+  ['反手爆挑', '增加弹速，减轻下旋干扰', '抗强下旋', '角度扩大'],
 ]
+const coach = ['周教练', '技术指导', '', '#11776f', '#63788e']
+const starterKeys = ['j', 'l']
+const courseGoal = 3
+const serveKeys = ['1', '2', '3', '4']
+// Keep keys stable in saves. A course lends its stroke only while it is active.
+const courseGroups = [
+  ['削球防守', ['j', 'c', 'k', 'h', 'o']],
+  ['进攻', ['l', 'x', 'p', 'b', 'v']],
+  ['台内控制', ['i', 'u', 'y', 'n', 'm']],
+  ['发球与倒板', ['f', ...serveKeys]],
+]
+const courseKeys = courseGroups.flatMap(([, keys]) => keys)
+const techniques = {
+  j: {
+    name: '反手削球',
+    short: '反手削',
+    feed: '爆冲',
+    x: -0.39,
+    tip: '让球来到身体左侧，等它开始下降，再向前下方切。借对手的上旋，削出强下旋。',
+  },
+  l: {
+    name: '正手拉球',
+    short: '正手拉',
+    feed: '高吊',
+    x: 0.38,
+    tip: '留出右侧挥拍空间，蹬地转腰，向前上方摩擦。对手回球冒高时就用它抢攻。',
+  },
+  c: {
+    name: '正手削球',
+    short: '正手削',
+    feed: '爆冲',
+    x: 0.37,
+    tip: '让来球落在身体右侧，右肩带动前臂向前下方切。用反胶主动加转，压住弧线。',
+  },
+  k: {
+    name: '不转削球',
+    short: '不转削',
+    feed: '高吊',
+    x: -0.38,
+    tip: '引拍和反手削球一样，触球时少摩擦、多托送。与加转削交替，让对手拉飞。',
+  },
+  h: {
+    name: '兜拐侧削',
+    short: '侧削',
+    feed: '爆冲',
+    x: 0.39,
+    tip: '沿球的侧下方兜一圈。用左右方向键选落点，观察球弹起后向侧面拐。',
+  },
+  o: {
+    name: '放高球',
+    short: '放高球',
+    feed: '爆冲',
+    x: -0.84,
+    tip: '被调到大角时把球托高、送深。这一板能多够一点，趁球在空中自己跑回中路。',
+  },
+  x: {
+    name: '正手扣杀',
+    short: '扣杀',
+    feed: '机会球',
+    x: 0.4,
+    tip: '只打冒高的机会球。举拍过肩，在高点击球，向前下方压。普通弧圈先用正手拉。',
+  },
+  p: {
+    name: '正手高吊',
+    short: '高吊',
+    feed: '削球',
+    x: 0.34,
+    tip: '遇到深下旋，先沉肩，再向上摩擦。把弧线拉高，给自己多留一点还原时间。',
+  },
+  b: {
+    name: '反手快撕',
+    short: '快撕',
+    feed: '平击',
+    x: -0.35,
+    tip: '肘部稍向前顶，在胸前迎球。反胶向前上方快撕，颗粒胶弹击更直接。',
+  },
+  v: {
+    name: '侧身抢攻',
+    short: '侧身',
+    feed: '劈长',
+    x: -0.42,
+    tip: '先往左让出正手位，再转腰迎球。打完记得自己回防，右边会留下空档。',
+  },
+  i: {
+    name: '反手爆挑',
+    short: '爆挑',
+    feed: '短球',
+    x: -0.31,
+    tip: '短球先上近台，手肘迎前，抓高点发力。倒板换到反胶后，可在台内拧拉。',
+  },
+  u: {
+    name: '放短',
+    short: '放短',
+    feed: '短球',
+    x: 0.25,
+    tip: '上近台后手腕放松，轻轻卸力。反胶摆短、颗粒轻磕，退台时也能突然削短。',
+  },
+  y: {
+    name: '拱长与劈长',
+    short: '拱/劈',
+    feed: '短球',
+    x: -0.26,
+    tip: '上近台迎住下旋，朝对方底线推送。颗粒胶拱长会发飘，反胶劈长更转。',
+  },
+  n: {
+    name: '侧撇',
+    short: '侧撇',
+    feed: '短球',
+    x: -0.32,
+    tip: '上近台，在球的侧面快速一带。配合左右落点，把对手调出中路。',
+  },
+  m: {
+    name: '刮打',
+    short: '刮打',
+    feed: '短球',
+    x: -0.26,
+    tip: '上近台，手腕向前上方发力刮打下旋。颗粒胶回球下沉，反胶能挑起短球。',
+  },
+  f: {
+    name: '倒板',
+    short: '倒板',
+    feed: '高吊',
+    x: -0.36,
+    tip: '来球时按 F 翻转球拍，再按 J 反手削回。看看胶皮颜色和旋转的变化。',
+  },
+  1: {
+    name: '勾手侧下',
+    short: '侧下发',
+    tip: '手腕向侧下方勾，控制第一跳，发出带侧旋的短下旋，引对手搓回。',
+  },
+  2: { name: '不转发球', short: '不转发', tip: '手腕做出加转的样子，触球时向前轻撞。颗粒胶还可以拱发飘球。' },
+  3: {
+    name: '高抛急长',
+    short: '急长发',
+    tip: '把球抛高，利用下落速度突然发力，第一跳贴近己方底线，第二跳顶住对手。',
+  },
+  4: {
+    name: '勾手侧上',
+    short: '侧上发',
+    tip: '勾手时向侧上方摩擦，和侧下发球交替。相似的出手动作，让对手容易挑高。',
+  },
+}
+function nextCourse(d, current) {
+  const i = courseKeys.indexOf(current) + 1
+  return [...courseKeys.slice(i), ...courseKeys.slice(0, i)].find((key) => !d.learned.includes(key))
+}
+const drillNeeds = [[], ['i'], ['f', ...serveKeys], ['o'], ['k']]
+const missingCourse = (d, drill) => drillNeeds[drill].find((key) => !d.learned.includes(key))
 // name, description, cost (-1 means trophy), control, power, type
 const gear = [
   ['海风 · 纯木', '大板面五层纯木，甜区宽，持球深。老球馆里最熟悉的清脆木声。', 0, 1.18, 0.91, '纯木'],
@@ -65,10 +213,10 @@ const challenges = [
   ['十三次回击', '10 : 10 对阵白川，立即启用轮换发球', 5],
 ]
 const lessons = [
-  ['爆冲', 'j', '强上旋来球', '按 J 加转削，借对方的力量制造下旋'],
-  ['高吊', 'k', '让对手猜错旋转', '先按 F 倒板，再按 K 送一板不转球'],
-  ['机会球', 'l', '对方回球冒高', '按 L 正手反攻，抓住这次机会'],
-  ['短球', 'i', '台内短球', '自动上台后，按 I 反手爆挑'],
+  ['爆冲', 'j', -0.36, '看左侧回球点，变绿时按 J 反手削球'],
+  ['高吊', 'l', 0.33, '右侧来球，变绿时按 L 正手拉球'],
+  ['爆冲', 'j', -0.85, '按 A 或拖动向左跑，按 J 反手削球'],
+  ['短球', 'l', 0.24, '用 W 和 D 向右上台，按 L 正手拉球'],
 ]
 const achievements = [
   ['网前魔术师', '单局放短直接得分 3 次', '泡泡蓝'],
@@ -85,6 +233,7 @@ function fresh() {
     sp: 3,
     coins: 1200,
     skills: [0, 0, 0, 0, 0],
+    learned: [...starterKeys],
     kit: [0, 4, 5, 1.5, 1],
     owned: [0, 4, 5],
     records: {},
@@ -100,7 +249,6 @@ function fresh() {
     clears: [],
     best: [0, 0, 0, 0, 0],
     sound: true,
-    assist: true,
     speed: 1,
     motion: true,
     trail: 0,
@@ -127,8 +275,15 @@ function readSave(input) {
       valid(count(value, ranges[k], k === 'sticker' ? -1 : ['season', 'energy', 'week'].includes(k) ? 1 : 0))
     if (k === 'speed') valid([0.75, 1, 1.2].includes(value))
     if (Array.isArray(defaultValue)) {
-      valid(Array.isArray(value) && value.length <= gear.length)
-      if (k === 'kit')
+      valid(Array.isArray(value))
+      if (k === 'learned')
+        valid(
+          value.length <= courseKeys.length &&
+            starterKeys.every((key) => value.includes(key)) &&
+            value.every((key) => courseKeys.includes(key)) &&
+            new Set(value).size === value.length,
+        )
+      else if (k === 'kit')
         valid(
           value.length === 5 &&
             value.slice(3).every((t) => thickness.includes(t)) &&
@@ -139,7 +294,8 @@ function readSave(input) {
         valid(value.length === 5 && value.every((i) => count(i, k === 'skills' ? 4 : 8)))
       else
         valid(
-          value.every((i) => count(i, k === 'owned' ? gear.length - 1 : 2)) &&
+          value.length <= gear.length &&
+            value.every((i) => count(i, k === 'owned' ? gear.length - 1 : 2)) &&
             new Set(value).size === value.length,
         )
     }

@@ -13,15 +13,14 @@ function strokeStyle(ball) {
   if (ball.key === 'i' || ball.key === 'm') return 'flick'
   if (['u', 'n', 'y'].includes(ball.key) || ['短球', '劈长', '侧下'].includes(ball.label)) return 'touch'
   if (ball.chance) return 'block'
-  if (ball.chanceHit || ball.overhead) return 'smash'
+  if (ball.key === 'x' || ball.overhead) return 'smash'
   if (ball.key === 'p' || ball.label === '高吊') return 'loop'
   if (ball.label === '平击') return 'punch'
   if (ball.offensive || ball.speed > 50 || ball.label === '侧上') return 'drive'
   return ball.zone === 0 ? 'quick' : 'chop'
 }
-function plannedStroke(key, zone, chance = false) {
-  const offensive = attackKeys.includes(key)
-  return strokeStyle({ key, zone, offensive, chanceHit: offensive && chance })
+function plannedStroke(key, zone) {
+  return strokeStyle({ key, zone, offensive: attackKeys.includes(key) })
 }
 function rivalStyle(g) {
   if (g.f.ball.key === 'o') return 'smash'
@@ -95,7 +94,8 @@ function athletePose(t, front, feet, stroke) {
   const swing = clamp(1 + time / drawTime, 0, 1) * (waiting ? 0.67 : 1)
   const follow = clamp(time / release, 0, 1)
   const cross = back ? set : 0
-  const travel = Math.min(1, Math.hypot(lateral, forward)) * (serve && stroke.toss === 0 ? 1 : 1 - set)
+  const travel =
+    Math.min(1, Math.hypot(lateral, forward)) * (waiting || (serve && stroke.toss === 0) ? 1 : 1 - set)
   const step = Math.sin(stride) * travel
   const bob = 1.7 * Math.sin(t * 5) * (1 - set) - Math.abs(step) * 4
 
@@ -107,9 +107,11 @@ function athletePose(t, front, feet, stroke) {
   const stretch = Math.max(0, high - ty)
   const tx = serve
     ? 79
-    : side * (clamp(side * dx, back ? 102 : 99, back ? 104 : 108) - Math.min(stretch * 0.2, 11))
-  const rootX = (dx - tx) * set
-  const rootY = (dy - ty) * set
+    : side * (clamp(side * dx, front ? 102 : 82, back ? 104 : 108) - Math.min(stretch * 0.2, 11))
+  // Reading a shot may turn the shoulders, but the feet stay planted until
+  // the player actually chooses a stroke or gives movement input.
+  const rootX = waiting ? 0 : (dx - tx) * set
+  const rootY = waiting ? 0 : (dy - ty) * set
   const reach = clamp((Math.abs(rootX) + Math.abs(rootY) * 0.4) / 135, 0, 1)
   const drive = (compact ? 0.55 : 1) * set
   const load = drive * (1 - turnIn)
@@ -121,7 +123,7 @@ function athletePose(t, front, feet, stroke) {
   const hip = [transfer + lateral * (1 - set) * 6, -52 + sit + bob]
   const split = 33 + set * 8 + reach * 8 + Math.abs(step) * 5
   const lead = (back || kind === 'flick' || kind === 'touch' ? 1 : -1) * set
-  const takingStep = clamp(Math.hypot(dx - tx, dy - ty) / 105, 0, 1)
+  const takingStep = waiting ? 0 : clamp(Math.hypot(dx - tx, dy - ty) / 105, 0, 1)
   const shoes = [-1, 1].map((s) => {
     const plant = (front ? 1 : -1) * s * lead
     const leading = Math.abs(dx - tx) > 45 ? Math.sign(dx - tx) : back ? 1 : -1

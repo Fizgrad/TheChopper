@@ -1138,7 +1138,7 @@ kbd {
   right: 2.25%;
   display: grid;
   gap: 0.56em;
-  grid-template-columns: repeat(3, 5.56em);
+  grid-template-columns: repeat(var(--narrow), minmax(0, 1fr));
 }
 .action {
   height: 3.96em;
@@ -1147,36 +1147,36 @@ kbd {
   line-height: 1.37;
   padding-bottom: 0.27em;
 }
-.action:last-child:nth-child(7) {
-  position: absolute;
-  bottom: 0;
-  right: calc(100% + 0.55em);
-  width: 4.25em;
-  height: 2.5em;
-}
-.act-j {
+.act-j,
+.act-c {
   background: linear-gradient(#7ff6f3, #36d6e8);
   box-shadow:
     0 0.23em var(--ink),
     inset 0 -0.24em #2bacba;
 }
 .act-l,
-.act-i {
+.act-i,
+.act-x {
   background: linear-gradient(#ffea86, #ffc433);
   box-shadow:
     0 0.23em var(--ink),
     inset 0 -0.24em #e38b0e;
 }
-.chance .act-l,
-.short .act-i,
-.saveLob .act-o {
-  background: #ff503c;
-  color: white;
-  animation: hint 0.38s alternate infinite;
+.action.service {
+  background: linear-gradient(#f5eeff, #cfb9ff);
+  box-shadow:
+    0 0.23em var(--ink),
+    inset 0 -0.24em #9475d3;
 }
-.away :is(.act-i, .act-n, .act-m, .act-y) {
-  opacity: 0.62;
+.action.inactive {
+  opacity: 0.7;
   filter: saturate(0.55);
+}
+.action.suggest {
+  background: #ffdf32;
+  color: var(--ink);
+  outline: 0.16em solid white;
+  animation: hint 0.38s alternate infinite;
 }
 @keyframes hint {
   to {
@@ -1209,9 +1209,6 @@ kbd {
 @media (min-aspect-ratio: 108/100) and (max-aspect-ratio: 14/10) {
   #play {
     font-size: 1.32vw;
-  }
-  .actions {
-    grid-template-columns: repeat(3, 5.1em);
   }
   .aim,
   .loadout {
@@ -1258,7 +1255,6 @@ kbd {
     font-size: 0.89em;
   }
   .actions {
-    grid-template-columns: repeat(3, 5.65em);
     bottom: 3%;
   }
   .aim {
@@ -1267,10 +1263,6 @@ kbd {
   }
   .action {
     height: 4.3em;
-  }
-  .action:last-child:nth-child(7) {
-    height: 3.1em;
-    width: 4em;
   }
   .movePad {
     bottom: 3%;
@@ -1333,20 +1325,6 @@ kbd {
   color: white;
   white-space: nowrap;
 }
-.learn .action {
-  opacity: 0.67;
-}
-.learn-j .act-j,
-.learn-f .act-f,
-.learn-k .act-k,
-.learn-i .act-i,
-.learn-l .act-l {
-  opacity: 1;
-  background: #ffdf32;
-  color: var(--ink);
-  outline: 3px solid white;
-  animation: hint 0.38s alternate infinite;
-}
 @media (max-aspect-ratio: 108/100) {
   .lesson {
     bottom: auto;
@@ -1383,13 +1361,8 @@ kbd {
     display: none;
   }
   .actions {
-    grid-template-columns: repeat(3, 5.3em);
     right: 1.5%;
     gap: 0.4em;
-  }
-  .action:last-child:nth-child(7) {
-    right: calc(100% + 0.32em);
-    width: 3.7em;
   }
   .hudtop {
     top: 1.4%;
@@ -1507,10 +1480,12 @@ kbd {
   }
   .actions {
     margin-left: auto;
+    display: grid;
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+    width: min(calc(var(--columns) * 8.4em), 60%);
   }
   .movePad button,
-  .action,
-  .action:last-child:nth-child(7) {
+  .action {
     position: static;
     flex-direction: row;
     gap: 0.35em;
@@ -1540,10 +1515,7 @@ kbd {
     top: 36%;
   }
   .lesson {
-    bottom: 12%;
-  }
-  .more .action {
-    padding-inline: 0.43em;
+    bottom: 13%;
   }
 }
 @media (108/100 < aspect-ratio <= 14/10) {
@@ -1560,20 +1532,409 @@ kbd {
     left: 1%;
   }
 }
-@media (max-aspect-ratio: 108/100) {
-  .more .actions {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    width: min(61%, 28em);
-    gap: 0.36em;
-  }
-  .more .action {
-    font-size: 0.94em;
-    height: 4.5em;
-    white-space: nowrap;
-  }
-}
 @media (aspect-ratio > 108/100) {
   .hudtop {
     font-size: min(1em, 2.05vh);
+  }
+}
+
+/* Coach's technique classes */
+.coachHead,
+.coachHead b,
+.notes h3,
+.listen {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.coachHead {
+  justify-content: space-between;
+  margin-bottom: 0.9rem;
+}
+.coachHead b {
+  font-size: 1.14rem;
+}
+.coachHead span {
+  color: #476381;
+  font-size: 0.91rem;
+}
+.coachHead strong {
+  font: 1.2rem Title;
+  color: #1160c5;
+}
+.courses {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.course {
+  flex-direction: column;
+  border-radius: 0.9rem;
+  background: #fff;
+  border: 0.14rem solid #cddff2;
+  box-shadow: 0 0.18rem #bfdaed;
+  padding: 0.64rem 0.04rem 0.47rem;
+  gap: 0.28rem;
+}
+.course b {
+  font-size: 0.96rem;
+}
+.course small {
+  font-size: 0.79rem;
+  font-weight: 700;
+  color: #587088;
+}
+.course.known small {
+  color: #007764;
+}
+.course.chosen {
+  background: linear-gradient(#fffddd, #ffe68b);
+  border-color: var(--ink);
+  box-shadow:
+    0 0.21rem var(--ink),
+    inset 0 -0.24rem #ffbb37;
+}
+.course.chosen kbd,
+.notes kbd {
+  color: #ffdf51;
+  background: var(--ink);
+  border-color: #061732;
+}
+.demo {
+  display: grid;
+  grid-template-columns: 36% 1fr;
+  border-radius: 1.1rem;
+  border: 0.14rem solid #cddff1;
+  background: linear-gradient(105deg, #e7f5ff, #fff);
+  overflow: hidden;
+  margin: 1.14rem 0 0;
+}
+.gym {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    linear-gradient(#228bf52a, #fff4ab66),
+    url(assets/gym.webp) center/cover;
+  border-right: 0.14rem solid #cddff1;
+}
+.gym canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0.14rem 0.14rem white) drop-shadow(-0.14rem 0.14rem white);
+}
+.gym span {
+  position: absolute;
+  color: white;
+  background: #11294de8;
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  padding: 0.18rem 0.6rem;
+  border-bottom-right-radius: 0.67rem;
+}
+.notes {
+  padding: 0.97rem 1rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 11.6rem;
+}
+.notes h3 {
+  margin: 0;
+}
+.notes small {
+  color: #0d61c2;
+}
+.listen {
+  color: #125ca8;
+  border-radius: 0.86rem;
+  background: #dfedfd;
+  padding: 0.32rem 0.6rem;
+  margin-left: auto;
+  font-size: 0.84rem;
+  gap: 0.22rem;
+}
+.academy .row > .block.primary {
+  flex: 1.85;
+}
+.academy > small {
+  text-align: center;
+  padding-top: 0.3rem;
+}
+@media (max-width: 640px) {
+  .courses {
+    gap: 0.24rem;
+  }
+  .course b {
+    font-size: min(2.96vw, 0.9rem);
+    letter-spacing: -0.024em;
+  }
+  .course small {
+    font-size: 0.72rem;
+  }
+  .demo {
+    display: block;
+  }
+  .gym {
+    border: 0;
+    border-bottom: 0.14rem solid #cddff1;
+    height: min(20vh, 12rem);
+    background-position: center 66%;
+  }
+  .notes {
+    padding: 0.74rem;
+    min-height: 9.4rem;
+  }
+  .notes h3 {
+    font-size: 1.1rem;
+  }
+  .coachHead b {
+    font-size: 1rem;
+  }
+  .academy > small {
+    font-size: 0.75rem;
+  }
+  .row:has(> :nth-child(4)) .block {
+    padding-inline: 0.1rem;
+    font-size: min(3.6vw, 1rem);
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .academy .coachHead,
+  .academy > small {
+    display: none;
+  }
+  .academy .seg {
+    margin-bottom: 0.4rem;
+  }
+  .course {
+    padding: 0.38rem 0;
+    gap: 0.01rem;
+  }
+  .course small {
+    font-size: 0.73rem;
+  }
+  .demo {
+    display: grid;
+    margin-top: 0.75rem;
+    grid-template-columns: 30% 1fr;
+  }
+  .gym {
+    height: auto;
+  }
+  .notes {
+    padding: 0.5rem;
+    min-height: 8rem;
+  }
+  .notes p {
+    line-height: 1.34;
+  }
+  .academy .row {
+    margin-top: 0.55rem;
+  }
+}
+
+/* Known techniques stay in their own slots for the whole match. */
+.actions .action {
+  white-space: nowrap;
+  min-width: 0;
+}
+@media (aspect-ratio > 108/100) {
+  #controls:is(.many, .full) {
+    height: max(13.3%, 66px);
+    gap: 0.68em;
+    padding-inline: 1.2%;
+    display: grid;
+    grid-template-columns: 20% 1fr;
+    grid-template-rows: 1fr 1fr;
+    align-items: center;
+    padding-block: 0.3em 0.55em;
+    row-gap: 0.44em;
+  }
+  :is(.many, .full) .actions {
+    width: min(100%, calc(var(--columns) * 8.4em));
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    height: 100%;
+    gap: 0.43em 0.29em;
+  }
+  :is(.many, .full) .movePad,
+  :is(.many, .full) .aim {
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    justify-content: center;
+    font-size: 0.92em;
+    white-space: nowrap;
+    gap: 0.34em;
+  }
+  :is(.many, .full) .aim button {
+    padding-block: 0;
+    height: 84%;
+  }
+  :is(.many, .full) :is(.movePad button, .action) {
+    width: 100%;
+    height: 100%;
+    border-radius: 0.68em;
+    font-size: min(1.18vw, 2.1vh);
+    padding: 0 0 0.14em;
+    gap: 0.18em;
+  }
+  #controls:is(.many, .full) kbd {
+    padding: 0.12em 0.32em;
+  }
+  #play:has(#controls:is(.many, .full)) .lesson {
+    bottom: max(15%, 72px);
+  }
+}
+@media (aspect-ratio > 108/100) and (max-width: 920px) {
+  #controls:is(.many, .full) .movePad kbd {
+    display: none;
+  }
+  #controls:is(.many, .full) .movePad button {
+    font-size: 1.95vw;
+  }
+  #controls:is(.many, .full) .aim {
+    font-size: 1.25vw;
+  }
+  #controls:is(.many, .full) .action {
+    flex-direction: column;
+    gap: 0;
+    line-height: 1.1;
+    font-size: 1.5vw;
+  }
+  #controls:is(.many, .full) .action kbd {
+    border: 0;
+    font-size: 0.86em;
+    padding: 0 0.34em;
+  }
+}
+@media (max-aspect-ratio: 108/100) {
+  .actions {
+    width: min(61%, calc(var(--narrow) * 6.9em));
+    gap: 0.44em;
+  }
+  .movePad {
+    width: 32%;
+    max-width: 15em;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .aim {
+    width: 32%;
+    padding-inline: 0.22em;
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+    max-width: 18em;
+    font-size: min(2.42vw, 0.92em);
+    bottom: calc(4% + 9em);
+    white-space: nowrap;
+  }
+  .aim button {
+    padding-inline: 0.32em;
+  }
+  :is(.many, .full) .actions {
+    width: min(62%, calc(var(--narrow) * 6.9em));
+  }
+  :is(.many, .full) .action {
+    height: min(3.92em, 5.4vh);
+    padding: 0 0 0.16em;
+    line-height: 1.12;
+  }
+  .full .action {
+    height: min(3.8em, 4.68vh);
+  }
+  #controls.full kbd {
+    font-size: 0.76em;
+    padding: 0.05em 0.4em;
+  }
+}
+@media (max-height: 645px) and (orientation: portrait) {
+  .body:has(.academy) {
+    padding: 0.54rem 0.8rem 0.78rem;
+  }
+  .coachHead,
+  .academy .seg {
+    margin-bottom: 0.4rem;
+  }
+  .academy .demo,
+  .academy .row {
+    margin-top: 0.64rem;
+  }
+  .academy .gym {
+    height: 16.4vh;
+  }
+  .course {
+    padding: 0.36rem 0;
+    gap: 0.12rem;
+  }
+  .notes {
+    min-height: 0;
+    padding: 0.5rem 0.66rem;
+  }
+  .notes p {
+    font-size: 0.87rem;
+    line-height: 1.38;
+  }
+  .academy > small {
+    font-size: 0.68rem;
+    padding: 0;
+  }
+}
+@media (max-height: 350px) and (orientation: landscape) {
+  .body:has(.academy) {
+    padding-block: 0.42rem 0.7rem;
+  }
+  .course {
+    flex-direction: row;
+    flex-wrap: wrap;
+    column-gap: 0.22rem;
+  }
+  .course kbd {
+    font-size: 0.82rem;
+    padding: 0.16rem 0.36rem;
+  }
+  .course small {
+    width: 100%;
+  }
+  .notes {
+    min-height: 7rem;
+  }
+}
+@media (aspect-ratio > 108/100) {
+  #play .lesson {
+    inset: 12% auto auto 2.2%;
+    transform: none;
+  }
+}
+@media (108/100 < aspect-ratio <= 14/10) {
+  #play .lesson {
+    inset: 23% auto auto 1%;
+  }
+}
+@media (aspect-ratio > 108/100) and (max-height: 440px) {
+  #controls:not(.many, .full) {
+    min-height: 44px;
+    font-size: 1.26vw;
+    gap: 1em;
+    padding-inline: 1%;
+  }
+  #controls:not(.many, .full) .action {
+    height: 34px;
+    min-width: 0;
+    padding-inline: 0.15em;
+    font-size: 1.15em;
+  }
+  #controls:not(.many, .full) .movePad button {
+    height: 34px;
+    width: 4.5em;
+  }
+  #controls:not(.many, .full) .aim {
+    padding-inline: 0.34em;
+    white-space: nowrap;
   }
 }

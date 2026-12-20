@@ -2,23 +2,10 @@
 // Table coordinates: x ±1 at sidelines, z ±1 at end lines. Positive z faces the player.
 // X is measured in half-table widths. Include the run-out beyond both sidelines.
 const courtLimit = 1.58
-const shots = {
-  j: '加转削',
-  k: '不转削',
-  l: '正手反攻',
-  i: '反手爆挑',
-  u: '放短',
-  o: '放高球',
-  h: '侧削',
-  y: '台内控制',
-  p: '高吊',
-  n: '撇',
-  m: '刮',
-  b: '反手撕',
-  v: '侧身抢攻',
-}
-const serves = { j: '勾手侧下', k: '不转发球', l: '急长奔球', u: '勾手侧上' }
-const attackKeys = ['l', 'i', 'b', 'm', 'v']
+const namesByKey = (keys) => Object.fromEntries(keys.map((key) => [key, techniques[key].name]))
+const shots = namesByKey(courseKeys.filter((key) => key !== 'f' && !serveKeys.includes(key)))
+const serves = namesByKey(serveKeys)
+const attackKeys = ['l', 'i', 'b', 'm', 'v', 'x']
 const tableKeys = ['i', 'm', 'n', 'y']
 const inputBuffer = 0.105
 const lobBonus = 0.14
@@ -27,8 +14,10 @@ const reachIssues = {
   short: ['↑ 短球上台', '短球没赶上 · 提前上台'],
   near: ['↑ 这招限近台', '这一招需要在近台使用'],
   passed: ['↓ 往后退', '球已过身 · 别急着上台'],
-  left: ['← 向左移动', '左侧没跑到 · 提前左移或放高球'],
-  right: ['向右移动 →', '右侧没跑到 · 提前右移或放高球'],
+  left: ['← 向左移动', '左侧没跑到 · 请提前左移'],
+  right: ['向右移动 →', '右侧没跑到 · 请提前右移'],
+  forehand: ['← 左移打正手', '正手空间不足 · 向左让位或换反手'],
+  backhand: ['右移打反手 →', '反手空间不足 · 向右让位或换正手'],
 }
 const mix = (a, b, t) => a + (b - a) * t
 const distance = (a, b) => Math.abs(a - b)
@@ -44,7 +33,10 @@ function rubber(kit, flip, back) {
 // The renderer uses the same grip as the stroke calculation, including forced
 // backhand flicks and forehand pivots on a ball to the player's left.
 function backhand(key, left, serving = false) {
-  return !serving && (['i', 'b', 'y', 'm', 'n'].includes(key) || (left && !['l', 'v', 'p'].includes(key)))
+  return (
+    !serving &&
+    (['j', 'i', 'b', 'y', 'm', 'n'].includes(key) || (left && !['c', 'l', 'v', 'p', 'x'].includes(key)))
+  )
 }
 function strike({ key, zone, back, kit, flip, incoming, skill, quality, aim, serving }) {
   const r = rubber(kit, flip, back),
@@ -75,17 +67,17 @@ function strike({ key, zone, back, kit, flip, incoming, skill, quality, aim, ser
     wobble = odd,
     depth = 0.82
   if (serving) {
-    label = serves[key]
-    speed = key === 'l' ? 62 : key === 'k' ? 39 : 32
-    spin = { j: -3440, k: 60, l: 1550, u: 3060 }[key] * (inverted ? 1 : long ? 0.33 : 0.6)
-    side = key === 'j' ? -2550 : key === 'u' ? 2650 : 0
-    depth = key === 'l' ? 0.9 : key === 'k' ? 0.62 : 0.35
+    label = serves[key] || '基础开球'
+    speed = key === '3' ? 62 : key === '2' ? 39 : 32
+    spin = ({ 1: -3440, 2: 60, 3: 1550, 4: 3060 }[key] || 0) * (inverted ? 1 : long ? 0.33 : 0.6)
+    side = key === '1' ? -2550 : key === '4' ? 2650 : 0
+    depth = key === '3' ? 0.9 : key === '2' ? 0.62 : key === ' ' ? 0.68 : 0.35
     arc = 0.46
-    if (long && key === 'k') label = '颗粒拱发'
+    if (long && key === '2') label = '颗粒拱发'
   } else if (attackKeys.includes(key)) {
     const flick = key === 'i' || key === 'b',
       lv = skill[flick ? 4 : 3]
-    const smash = incoming.chance && !flick
+    const smash = key === 'x'
     label =
       key === 'i'
         ? inverted && flip
@@ -100,12 +92,10 @@ function strike({ key, zone, back, kit, flip, incoming, skill, quality, aim, ser
               ? '台内挑打'
               : '刮打'
             : smash
-              ? '绝杀暴扣'
+              ? '正手扣杀'
               : key === 'v'
                 ? '侧身抢攻'
-                : zone === 2
-                  ? '远台反拉'
-                  : '正手反拉'
+                : '正手拉球'
     speed =
       (smash ? 91 : flick ? 69 : key === 'm' ? 55 : 64) * (1 + 0.047 * lv) * (flick && !inverted ? 1.1 : 1)
     spin = inverted ? (smash ? 1960 : 4150) : long ? -old * 0.24 : 1350
@@ -148,11 +138,11 @@ function strike({ key, zone, back, kit, flip, incoming, skill, quality, aim, ser
         spin *= 0.82
         label = '兜拐侧削'
       } else if (zone === 0) {
-        label = '近台快削'
+        label = fh ? '正手快削' : '反手快削'
         spin *= 0.74
         speed = 43
       } else if (incoming.body) {
-        label = '让位削追身'
+        label = fh ? '正手顶削' : '反手顶削'
       } else label = (fh ? '正手' : '反手') + '加转削'
       spin *= (1 + cut * 0.056) * (zone === 2 ? 1.12 : 1)
       if (fh) arc -= 0.018 * cut
@@ -160,7 +150,7 @@ function strike({ key, zone, back, kit, flip, incoming, skill, quality, aim, ser
     }
   }
   if (key === 'h' && fh && cut >= 4) side *= 1.36
-  if (key === 'j' && fh && cut >= 2) arc -= 0.03
+  if (key === 'c' && fh && cut >= 2) arc -= 0.03
   const offensive = !serving && attackKeys.includes(key)
   speed *= offensive ? board * power * sponge : 0.77 + 0.23 * board * power * sponge
   spin *= quality * (0.88 + thick * 0.086)
@@ -169,6 +159,7 @@ function strike({ key, zone, back, kit, flip, incoming, skill, quality, aim, ser
     key,
     back,
     type,
+    thick,
     offensive,
     serving,
     quality,
@@ -194,8 +185,7 @@ function aiFeed(name) {
 // A serve bounces on both halves. Other shots have one bounce and a spin-dependent rebound.
 function servePoint(g, front = false) {
   if (front) return { x: g.botX - 0.22, y: 0.52, z: -1.13 }
-  const hand = g.x > 0.94 ? -0.24 : 0.24
-  return { x: g.x + hand, y: 0.22, z: 1.33 + 0.48 * g.z }
+  return { x: g.x + 0.24, y: 0.22, z: 1.33 + 0.48 * g.z }
 }
 function position(f, t) {
   const { from, to, ball, dir, land, bounce } = f
@@ -262,6 +252,8 @@ class Match {
     this.diff = cfg.diff ?? 0
     this.need = ((cfg.games || 1) + 1) / 2
     this.tutorial = cfg.mode === 'tutorial'
+    this.coaching = cfg.mode === 'coach'
+    this.course = this.coaching ? cfg.course : null
     this.lesson = 0
     this.practice = ['lab', 'train'].includes(cfg.mode)
     this.drill = cfg.mode === 'train' ? cfg.drill : -1
@@ -285,10 +277,6 @@ class Match {
     this.aiStamina = 100
     this.stamina = 100
     this.balance = 100
-    this.x = -0.27
-    this.z = 1
-    this.botX = 0.16
-    this.botZ = 1
     this.reset()
   }
   get zone() {
@@ -299,6 +287,7 @@ class Match {
   }
   get server() {
     if (this.tutorial) return 1
+    if (this.coaching) return serveKeys.includes(this.course) ? 0 : 1
     if (this.practice) return this.drill === 2 ? 0 : 1
     const n = this.total
     return (
@@ -311,6 +300,15 @@ class Match {
             : Math.floor(n / 2))) %
       2
     )
+  }
+  canUse(key) {
+    return this.d.learned.includes(key) || this.course === key
+  }
+  // Only the current lesson's action advances the drill. Loaned keys never
+  // change the save until the third successful ball has actually landed.
+  get lessonKey() {
+    if (this.tutorial) return lessons[this.lesson]?.[1]
+    return this.course === 'f' && this.twiddled ? 'j' : this.course
   }
   get inputAt() {
     return this.f?.intercept ?? (this.f?.ball.depth < 0.44 ? 0.79 : 0.75 + 0.125 * this.z)
@@ -341,6 +339,14 @@ class Match {
       (this.balance * 0.003 + 0.7)
     )
   }
+  // A little overlap through the middle permits body shots. Beyond that
+  // the user must make space for the chosen hand. V is an explicit pivot.
+  stanceIssue(key, x) {
+    if (!shots[key] || distance(this.x, x) <= (key === 'v' ? 0.46 : 0.3)) return null
+    const left = x < this.x
+    if (backhand(key, left) === left) return null
+    return left ? reachIssues.forehand : reachIssues.backhand
+  }
   // One clock and one reach test for the on-court guide, buttons and actual swing.
   receive(key = '') {
     const f = this.f
@@ -351,25 +357,29 @@ class Match {
     const open = Math.max(f.bounce, at - win)
     const extra = key === 'o' ? lobBonus : key === 'i' ? 0.017 * this.d.skills[4] : 0
     const close = at + win + extra
-    const end = at + win + lobBonus
+    const end = at + win + (this.canUse('o') ? lobBonus : this.canUse('i') ? 0.017 * this.d.skills[4] : 0)
     let move = null
     if (f.ball.depth < 0.44 && this.zone !== 0) move = reachIssues.short
     else if (f.interceptDepth != null && this.z < f.interceptDepth - 0.6) move = reachIssues.passed
     else if (tableKeys.includes(key) && this.zone !== 0) move = reachIssues.near
     else if (gap > (key === 'o' ? 1.65 : 0.68) + 0.049 * this.d.skills[0])
       move = point.x < this.x ? reachIssues.left : reachIssues.right
+    else move = this.stanceIssue(key, point.x)
     const early = f.t < open
     const late = f.t > close
     return { key, at, point, gap, win, open, close, end, move, early, late, ready: !move && !early && !late }
   }
   get guide() {
     if (this.queue) return this.receive(this.queue.key)
+    if (this.drill === 1) return this.receive('i')
     if (this.drill === 3) return this.receive('o')
-    if (this.tutorial) return this.receive(lessons[this.lesson][1])
+    if (this.drill === 4 && this.lastFeed !== '平击') return this.receive('j')
+    if (this.lessonKey) return this.receive(this.lessonKey)
     const s = this.receive()
-    if (s.late && this.f.ball.depth < 0.44 && this.receive('i').ready)
+    if (this.canUse('i') && s.late && this.f.ball.depth < 0.44 && this.receive('i').ready)
       return { ...this.receive('i'), only: true }
-    if ((s.late || s.move) && this.receive('o').ready) return { ...this.receive('o'), only: true }
+    if (this.canUse('o') && (s.late || s.move) && this.receive('o').ready)
+      return { ...this.receive('o'), only: true }
     return s
   }
   reset() {
@@ -395,35 +405,47 @@ class Match {
       { stride: 0, lateral: 0, forward: 0 },
       { stride: 0, lateral: 0, forward: 0 },
     ]
-    this.x = -0.28
-    this.z = this.drill === 1 || this.server === 0 ? 0 : 1
+    // Start a new point at its service position. Repeated feeds are one
+    // continuous exercise, so leave the player wherever the last ball ended.
+    if (!this.trials) {
+      this.x = 0
+      this.z = this.drill === 1 || this.server === 0 ? 0 : 1
+    }
     this.aim = 0
-    this.serveMoved = false
-    this.placed = false
-    this.taskSpin = ['j', 'k', 'l', 'u'][this.trials % 4]
+    this.taskSpin = serveKeys[this.trials % serveKeys.length]
     this.target = this.trials % 2 ? -0.75 : 0.75
     this.notice = ''
     this.emit('reset')
   }
-  start(key = 'j') {
+  start(key = ' ') {
     if (this.phase !== 'ready') return
-    if (this.server === 1) this.computer(true)
-    else if (key === 'l') {
+    if (this.server === 1) {
+      if (key === ' ') this.computer(true)
+      return
+    }
+    if (key !== ' ' && (!serves[key] || !this.canUse(key))) return
+    if (this.coaching && this.course !== key) return
+    if (key === '3') {
       this.phase = 'toss'
       this.timer = 0.62
       this.emit('toss')
-    } else this.hit(serves[key] ? key : 'j', 1, true)
+    } else this.hit(key, 1, true)
   }
   input(key) {
     if (this.phase === 'over' || this.phase === 'point') return
-    if (this.tutorial && this.phase !== 'ready') {
-      if (this.phase !== 'in') return
-      if (this.lesson === 1 && !this.twiddled && key !== 'f') {
-        this.message('先按 F 倒板')
-        return
-      }
-      if (key !== lessons[this.lesson][1] && !(this.lesson === 1 && key === 'f' && !this.twiddled)) {
-        this.message(lessons[this.lesson][3].slice(0, 9))
+    if (key === 'Enter') key = ' '
+    if (key !== ' ' && !this.canUse(key)) {
+      if (Object.hasOwn(techniques, key)) this.emit('locked', key)
+      return
+    }
+    if (this.phase === 'ready' && key === ' ' && this.server) {
+      this.start()
+      return
+    }
+    if (this.lessonKey) {
+      if (this.phase !== (this.server ? 'in' : 'ready')) return
+      if (key !== this.lessonKey) {
+        this.message('请按 ' + this.lessonKey.toUpperCase() + ' ' + techniques[this.lessonKey].short)
         return
       }
     }
@@ -436,10 +458,14 @@ class Match {
       return
     }
     if (this.phase === 'ready') {
-      if (serves[key] || key === ' ' || key === 'Enter') this.start(key)
+      if (serves[key] || key === ' ') this.start(key)
       return
     }
     if (this.phase !== 'in' || !shots[key]) return
+    if (key === 'x' && !this.f.ball.chance) {
+      this.message('扣杀需要机会球')
+      return
+    }
     const state = this.receive(key)
     if (this.f.t < state.open - inputBuffer) {
       this.missed = '按键过早 · 等回球点变绿'
@@ -490,7 +516,7 @@ class Match {
       this.timer -= dt
       if (this.timer <= 0) {
         this.reset()
-        if (this.practice && this.drill !== 2) this.start()
+        if ((this.practice || this.coaching) && this.server) this.start()
       }
       return
     }
@@ -498,7 +524,7 @@ class Match {
     if (this.phase === 'ready') return
     if (this.phase === 'toss') {
       this.timer -= dt
-      if (this.timer <= 0) this.hit('l', 1, true)
+      if (this.timer <= 0) this.hit('3', 1, true)
       return
     }
     this.elapsed += dt
@@ -514,7 +540,10 @@ class Match {
       }
       return
     }
-    if (this.tutorial && this.phase === 'in') f.t = Math.min(f.t, this.inputAt)
+    // Hold the demonstration ball for the first success only. The player
+    // still has to move into range, including stepping in for a short feed.
+    if ((this.tutorial || (this.coaching && !this.success)) && this.phase === 'in')
+      f.t = Math.min(f.t, this.inputAt)
     if (f.ball.serving && before < f.bounce * f.firstBounce && f.t >= f.bounce * f.firstBounce)
       this.emit('bounce', position(f, f.bounce * f.firstBounce))
     if (before < f.bounce && f.t >= f.bounce) {
@@ -546,28 +575,13 @@ class Match {
     const k = this.keys,
       lr = +k.has('d') - k.has('a'),
       dz = +k.has('s') - k.has('w')
-    const incoming = this.phase === 'in',
-      auto = (this.d.assist || this.tutorial) && incoming
-    const short = incoming && this.f.ball.depth < 0.44
+    const short = this.phase === 'in' && this.f.ball.depth < 0.44
     const foot = this.d.skills[0]
     const v = (3.22 + 0.23 * foot) * (0.72 + 0.0028 * this.stamina)
-    const target = this.pointer
-    if (dz || target) this.serveMoved = true
-    // After a forced reach the player must recover manually or buy time with a lob.
-    const recover =
-      this.d.assist &&
-      this.phase === 'out' &&
-      this.f.t > 0.38 &&
-      (!this.f.ball.pressured || this.f.ball.key === 'o')
-    let goal = this.x
-    if (target) goal = target.x
-    else if (auto) {
-      const contact = this.contactX
-      goal = contact + (contact < 0 ? 0.26 : -0.26)
-    } else if (recover && !this.placed) goal = clamp(this.x, -0.3, 0.3)
-    if (lr || target) this.placed = true
-    const near =
-      target?.z ?? (auto && short ? 0 : recover && this.f.ball.serving && !this.serveMoved ? 1 : this.z)
+    // No tracking, centring or recovery. Even during lessons, only explicit
+    // direction input or a finger held on the court can move the player.
+    const goal = this.pointer?.x ?? this.x
+    const near = this.pointer?.z ?? this.z
     const dx = lr ? v * dt * lr : clamp(goal - this.x, -v * dt, v * dt)
     const step = v * dt * (short && foot >= 2 ? 1.65 : 1.1)
     const diff = dz ? dz * step : clamp(near - this.z, -step, step)
@@ -649,7 +663,6 @@ class Match {
       )
     }
     this.phase = ball.fault ? 'fault' : dir > 0 ? 'in' : 'out'
-    if (!ball.serving) this.placed = false
     this.queue = null
     this.rally++
     this.missed = this.notice = ''
@@ -657,6 +670,10 @@ class Match {
     this.emit('shot', this.f)
   }
   hit(key, quality, serving) {
+    if (serving ? key !== ' ' && !serves[key] : !shots[key]) return
+    if (key !== ' ' && !this.canUse(key)) return
+    if (this.lessonKey && key !== this.lessonKey) return
+    if (key === 'x' && !this.f?.ball.chance) return
     const inc = this.f?.ball,
       kit = this.d.kit
     const back = backhand(key, !serving && this.contactX < this.x, serving)
@@ -677,7 +694,7 @@ class Match {
       const f = this.f
       const vy = (position(f, f.t + 0.002).y - position(f, f.t - 0.002).y) / 0.004
       b.timing = Math.abs(vy) < 0.24 ? '高点期' : vy > 0 ? '上升期' : '下降期'
-      if (['j', 'h'].includes(key))
+      if (['j', 'c', 'h'].includes(key))
         b.spin = Math.round(b.spin * (b.timing === '下降期' ? 1.14 : b.timing === '高点期' ? 1 : 0.91))
       if (key === 'i' && b.timing === '高点期') b.speed = Math.round(b.speed * 1.13)
     }
@@ -706,7 +723,7 @@ class Match {
       inc &&
       !b.offensive &&
       ((key === 'k' && this.zone === 0 && inc.speed > 54) ||
-        (b.type === '长胶' && Math.abs(inc.spin) < 900 && key === 'j'))
+        (b.type === '长胶' && Math.abs(inc.spin) < 900 && ['j', 'c'].includes(key)))
 
     this.botStartZ = this.botZ
     if (this.stunned && !this.tutorial) {
@@ -724,6 +741,11 @@ class Match {
   }
   reply() {
     const { ball: b, land } = this.f
+    if (this.coaching) {
+      const valid = this.course === 'f' ? b.key === 'j' && b.flipUsed : b.key === this.course
+      this.finish(valid ? 0 : 1, valid ? techniques[this.course].name + ' · 落台' : '再试一次')
+      return
+    }
     if (this.tutorial) {
       this.lesson++
       if (this.lesson === lessons.length) {
@@ -731,9 +753,8 @@ class Match {
         this.emit('end', true)
         return
       }
-      this.rhythm = [100, 66, 0, 100][this.lesson]
       this.twiddled = false
-      this.computer(false, this.lesson === 2)
+      this.computer()
       return
     }
     if (this.practice) {
@@ -885,6 +906,7 @@ class Match {
           this.drill
         ] || feeds[this.cfg.feed || 0]
     if (this.tutorial) type = lessons[this.lesson][0]
+    if (this.coaching) type = techniques[this.course].feed
     if (punish) type = this.ai === 2 ? '平击' : '爆冲'
     const b = aiFeed(type)
     if (punish) {
@@ -898,7 +920,7 @@ class Match {
         b.side = this.x < 0 ? 2250 : -2250
       }
     }
-    if (serving && !this.practice && !this.tutorial) {
+    if (serving && !this.practice && !this.tutorial && !this.coaching) {
       b.serving = true
       if (b.speed > 50) {
         b.speed = 47
@@ -908,7 +930,8 @@ class Match {
       b.spin = Math.round(b.spin)
     }
     let x = b.body ? this.x * 0.9 : chance ? 0.36 : (this.rand() - 0.5) * (1.46 + this.diff * 0.1)
-    if (this.tutorial) x = [-0.46, 0.44, 0.38, -0.4][this.lesson]
+    if (this.tutorial) x = lessons[this.lesson][2]
+    if (this.coaching) x = techniques[this.course].x + [0, 0.04, -0.05][this.success]
     if (punish) x = (this.x < 0 ? 1 : -1) * (b.rush ? 0.95 : 0.9)
     if (this.ai === 3 && !chance && type === '侧身') x = this.x < 0 ? 0.92 : -0.92
     if (this.drill === 3) x = this.trials % 2 ? 0.94 : -0.94
@@ -918,12 +941,17 @@ class Match {
   }
   finish(winner, reason) {
     this.phase = 'point'
-    this.timer = this.practice ? 0.85 : 1.35
+    this.timer = this.practice || this.coaching ? 0.85 : 1.35
     this.reason = reason
     this.winner = winner
-    if (this.practice) {
+    if (this.practice || this.coaching) {
       this.trials++
       this.success += winner === 0 ? 1 : 0
+      if (this.coaching && this.success >= courseGoal) {
+        this.phase = 'over'
+        this.emit('end', true)
+        return
+      }
       if (this.drill >= 0 && this.trials >= 8) {
         this.phase = 'over'
         this.emit('end', this.success >= 5)

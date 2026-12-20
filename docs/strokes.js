@@ -3,11 +3,11 @@
 ;(() => {
   const moves = [
     ['反手削球', plannedStroke('j', 1), true, 5, '右脚稍前，向左转肩，拍从左肩附近向前下方切。'],
-    ['正手削球', plannedStroke('j', 1), false, 5, '右脚后撤，重心从右腿向前转移，低位收拍。'],
+    ['正手削球', plannedStroke('c', 1), false, 5, '右脚后撤，重心从右腿向前转移，低位收拍。'],
     ['反手爆挑', plannedStroke('i', 0), true, 2, '右脚上步，肘部靠前，前臂带动手腕向前上方挑。'],
     ['反手快撕', plannedStroke('b', 1), true, 0, '在胸前屈肘引拍，迎球加速，向前上方送出。'],
     ['正手反拉', plannedStroke('l', 1), false, 0, '右侧蓄力，蹬地转胯，向前上方挥拍。'],
-    ['正手扣杀', plannedStroke('l', 1, true), false, 3, '抬高引拍，迎前击球，重心移向左脚。'],
+    ['正手扣杀', plannedStroke('x', 1), false, 3, '抬高引拍，迎前击球，重心移向左脚。'],
     ['台内控制', plannedStroke('y', 0), true, 4, '向台内跨步，用短小的动作控制回球。'],
     ['放高球', plannedStroke('o', 2), false, 1, '先降低重心，再向上托送，争取还原时间。'],
   ]

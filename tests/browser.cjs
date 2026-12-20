@@ -28,6 +28,74 @@ async function check() {
   await p.goto(url)
   await p.evaluate(() => document.fonts.ready)
   assert(await read('Promise.all(venues.map(i=>i.decode())).then(()=>venues.every(i=>i.naturalWidth>1000))'))
+  assert.equal(await read('data.learned.join()'), 'j,l')
+  await click('coach')
+  assert.equal(await read("document.querySelectorAll('.course').length"), 5)
+  await click('listen')
+  await p.waitForFunction(() => ctxAudio?.state === 'running')
+  assert(await read("samples.has('c:反胶')"))
+  // Exercise the same preview and output path as a real shot.
+  assert.deepEqual(
+    await p.evaluate(() => {
+      const logged = []
+      const play = AudioBufferSourceNode.prototype.start
+      AudioBufferSourceNode.prototype.start = function (t) {
+        const entry = [...samples.entries()].find(([, b]) => b === this.buffer)
+        logged.push([entry[0], t - ctxAudio.currentTime > 0.09])
+        return play.call(this, t)
+      }
+      previewTechnique('j')
+      previewTechnique('l')
+      previewTechnique('f')
+      racketSound(aiFeed('爆冲'), true, 0.5, 0.15)
+      setSound(false)
+      previewTechnique('c')
+      setSound(true)
+      AudioBufferSourceNode.prototype.start = play
+      return logged
+    }),
+    [
+      ['j:长胶', false],
+      ['l:反胶', false],
+      ['f:', false],
+      ['l:', true],
+    ],
+  )
+  await click('back')
+  console.log('✓ 周教练试听、两面音色、对手出拍延迟和静音')
+  await p.evaluate(() => {
+    const old = { ...fresh(), name: '上周选手', xp: 110, assist: true, matches: 8, kit: [0, 4, 5, 1, 0] }
+    delete old.learned
+    localStorage.setItem(saveKey, JSON.stringify(old))
+  })
+  await p.reload()
+  assert.deepEqual(
+    await read('[data.name,data.xp,data.matches,data.kit[4],data.learned.join(),"assist" in data]'),
+    ['上周选手', 110, 8, 0, 'j,l', false],
+  )
+  await click('settings')
+  assert.equal(await p.locator('[data-do="toggle:assist"]').count(), 0)
+  await click('back', 'quick', 'start:quick')
+  assert.equal(await p.locator('#controls .action').count(), 2)
+  for (const k of ['f', 'o', 'i', 'k', '3']) await press(k)
+  assert.deepEqual(await read('[game.phase,game.flip,game.x,game.z]'), ['ready', false, 0, 0])
+  await press('Escape')
+  await click('confirm', 'home')
+  // Work in a fresh save from here, leaving real user data untouched.
+  await p.evaluate(() => localStorage.removeItem(saveKey))
+  await p.reload()
+  await click('career', 'train', 'drill:1')
+  assert.equal(await read('course'), 'i')
+  await click('study:i')
+  await press('Space')
+  await p.waitForFunction(() => game.phase === 'in' && game.f.t >= game.inputAt)
+  assert.equal(await read('game.zone'), 1)
+  assert(await read('game.guide.move[0].includes("上台")'))
+  await press('Escape')
+  await click('confirm', 'backCoach')
+  assert.equal(await read('data.learned.join()'), 'j,l')
+  await click('back')
+  console.log('✓ 旧档迁移、初始两招、键盘锁定、短球手动跑位、专项课前置与中退')
   await click('sound', 'profile')
   await p.fill('#name', '风之削')
   await click(
@@ -47,8 +115,34 @@ async function check() {
     await read('[data.name,data.sound,data.skills[0],data.sp,data.kit[2],data.kit[4],data.coins]'),
     ['风之削', false, 1, 2, 6, 1.5, 850],
   )
+  await click('coach', 'group:3', 'study:f')
+  await press('Space')
+  for (let i = 0; i < 3; i++) {
+    await p.waitForFunction(
+      (i) => game.success === i && game.phase === 'in' && game.f.t >= game.inputAt - 0.07,
+      i,
+    )
+    if (i === 0) {
+      await press('j')
+      assert.equal(await read('game.phase'), 'in')
+      assert(!(await read('data.learned.includes("f")')))
+    }
+    await press('f')
+    await press('j')
+    await p.waitForFunction(() => game.phase === 'out')
+    assert(!(await read('data.learned.includes("f")')))
+    assert(await read('game.f.ball.flipUsed'))
+  }
+  await p.waitForFunction(() => screen === 'result')
+  assert(await read('data.learned.includes("f")'))
+  await click('backCoach')
+  assert(await read("document.querySelector('[data-do=\"course:f\"]').classList.contains('known')"))
+  await p.reload()
+  assert.deepEqual(await read('[data.learned.join(),data.energy,data.matches,data.xp]'), ['j,l,f', 3, 0, 0])
+  console.log('✓ 实时倒板课程，三球落台后写入，刷新后保留且不扣精力')
   await click('book', 'tab:1', 'select:6', 'zoom:1', 'rotate:1', 'tab:2', 'set:0', 'back')
   await click('settings', 'speed:0', 'back', 'quick', 'ai:1', 'venue:2', 'start:quick')
+  assert.equal(await p.locator('#controls .action').count(), 3)
   await press('f')
   assert(await read('game.flip'))
   // The opponent can otherwise miss the twiddled serve before a return is possible.
@@ -57,7 +151,8 @@ async function check() {
   })
   await press('Space')
   await p.waitForFunction(() => game.phase === 'in' && game.f.t > game.inputAt - 0.12)
-  await press('j')
+  assert.equal(await read('game.zone'), 0)
+  await press('l')
   await p.waitForFunction(() => game.phase === 'out' || game.phase === 'point', {}, { timeout: 4000 })
   assert.equal(await read('game.stats.returns'), 1)
   await press('Escape')
@@ -83,21 +178,74 @@ async function check() {
     }),
   )
   await press('Space')
-  for (const [step, k] of ['j', 'k', 'l', 'i'].entries()) {
+  for (const [step, k] of ['j', 'l', 'j', 'l'].entries()) {
     await p.waitForFunction(
       (index) => game.lesson === index && game.phase === 'in' && game.f.t >= game.inputAt,
       step,
     )
-    if (k === 'k') await press('f')
+    if (step >= 2) {
+      const moves = step === 2 ? ['a'] : ['d', 'w']
+      for (const key of moves) await p.keyboard.down(key)
+      await p.waitForFunction(() => game.guide.ready)
+      for (const key of moves) await p.keyboard.up(key)
+    }
     await press(k)
   }
   await p.waitForFunction(() => screen === 'result')
   await click('home')
   assert(await read('data.taught'))
   console.log('✓ 球体中心像素、四步实操教学与首次奖励')
+  // Replay every course (including the two basics) through the DOM. Only
+  // shorten real-time waits. No direct grants or modifications to a score.
+  const courses = await p.evaluate(() => {
+    const failures = []
+    const choose = (a) => document.querySelector('[data-do="' + a + '"]').click()
+    const input = (k) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k }))
+    for (const [index, [, keys]] of courseGroups.entries()) {
+      for (const k of keys) {
+        choose('coach')
+        choose('group:' + index)
+        choose('course:' + k)
+        choose('study:' + k)
+        cancelAnimationFrame(raf)
+        const before = data.learned.join()
+        for (let frame = 0; frame < 1200 && game.phase !== 'over'; frame++) {
+          if (game.phase === 'ready') input(game.server ? ' ' : k)
+          if (game.phase === 'in') {
+            if (k === 'v' && game.x > -0.5) game.keys.add('a')
+            else if (game.f.ball.depth < 0.44 && game.z > 0.1) game.keys.add('w')
+            else game.keys.clear()
+            if (game.f.t >= game.inputAt - 0.07 && !game.queue) {
+              if (k === 'f' && !game.twiddled) input('f')
+              input(k === 'f' ? 'j' : k)
+            }
+          }
+          if (game.success < 3 && data.learned.join() !== before) failures.push('early ' + k)
+          game.run(0.025)
+        }
+        if (screen !== 'result' || !data.learned.includes(k) || game.success !== 3 || game.trials !== 3)
+          failures.push('course ' + k)
+        choose('home')
+      }
+    }
+    return { failures, total: data.learned.length, xp: data.xp, energy: data.energy }
+  })
+  assert.deepEqual(courses, { failures: [], total: 20, xp: 50, energy: 3 })
+  await p.reload()
+  assert.equal(await read('data.learned.length'), 20)
+  console.log('✓ 已通过 20 门课程，复习不重复奖励，所有动作刷新后保留')
   await p.setViewportSize({ width: 390, height: 844 })
   for (let key of ['lab', 'feed:2', 'start:lab', 'key: ']) await btn(key).tap()
-  await p.waitForFunction(() => game.phase === 'in' && game.f.t > 0.6)
+  assert.equal(await p.locator('#controls .action').count(), 20)
+  const up = await btn('move:w').boundingBox()
+  const touch = await p.context().newCDPSession(p)
+  await touch.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: up.x + up.width / 2, y: up.y + up.height / 2 }],
+  })
+  await p.waitForFunction(() => game.zone === 0)
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await p.waitForFunction(() => game.phase === 'in' && game.f.t > 0.64)
   await btn('key:i').tap()
   await p.waitForFunction(() => game.phase === 'out', {}, { timeout: 3000 })
   assert((await p.locator('.readout').innerText()).includes('RPM'))
@@ -129,7 +277,10 @@ async function check() {
           } else key(' ')
         }
         if (game.phase === 'in') {
-          if (game.drill === 0) key('s', game.trials % 2 === 1)
+          game.pointer = {
+            x: game.contactX + (game.contactX < 0 ? 0.26 : -0.26),
+            z: game.f.ball.depth < 0.44 ? 0 : game.drill === 0 ? 2 : 1,
+          }
           if (game.drill === 1) key(game.target < 0 ? 'ArrowLeft' : 'ArrowRight')
           if (game.f.t > game.inputAt - 0.09 && !game.queue) {
             const b = game.f.ball
@@ -185,6 +336,7 @@ async function check() {
   assert.equal(await read('data.name'), '新名字')
   await click('applySave')
   assert.equal(await read('data.name'), '风之削')
+  assert.equal(await read('data.learned.length'), 20)
   await p
     .locator('#backup')
     .setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{}') })
@@ -265,13 +417,19 @@ async function check() {
       play.hidden = false
       resize()
       testGame.start()
-      for (const extended of [false, true]) {
-        more = extended
+      const saved = data.learned
+      for (const n of [2, 3, 6, 7, 10, 11, 12, 13, 16, 20]) {
+        data.learned = saved.slice(0, n)
         lastControls = ''
         ui(testGame)
-        const right = play.querySelector('[data-do="move:d"]')
-        const moreButton = play.querySelector('[data-do="more"]')
-        if (overlaps(right, moreButton)) issues.push('right/more')
+        const active = [...controls.querySelectorAll('.action')]
+        if (active.length !== n || controls.querySelector('[data-do="more"]')) issues.push('hidden ' + n)
+        const panels = [...controls.children]
+        for (let idx = 0; idx < panels.length; idx++)
+          for (let j = 0; j < idx; j++)
+            if (overlaps(panels[idx], panels[j])) issues.push('controls overlap ' + n)
+        for (const action of active)
+          if (action.scrollWidth > action.clientWidth + 2) issues.push('text ' + n + ' ' + action.textContent)
         const buttons = [...controls.querySelectorAll('button')].map((el) => el.getBoundingClientRect())
         if (buttons.some((r) => r.left < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight))
           issues.push('buttons outside')
@@ -302,6 +460,7 @@ async function check() {
           }
         }
       }
+      data.learned = saved
       // Inspect actual raster transforms for the sight, paddle and ball.
       // Use a fresh canvas so the normal render loop keeps its own context.
       const screenContext = c
@@ -365,6 +524,8 @@ async function check() {
           ['平击', 2, -0.8, 'j'],
           ['爆冲', 1, 0.9, 'o'],
           ['机会球', 1, 0.32, 'l'],
+          ['机会球', 1, 0.32, 'x'],
+          ['爆冲', 1, 0.4, 'c'],
           ['爆冲', 1, -0.66, 'v'],
         ]) {
           game = new Match({ mode: 'quick' }, data, (type, arg) => sceneEvent(game, type, arg))
@@ -429,6 +590,7 @@ async function check() {
       play.hidden = true
       for (const page of [
         'quick',
+        'coach',
         'career',
         'lab',
         'skills',

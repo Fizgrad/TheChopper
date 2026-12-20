@@ -4,25 +4,7 @@ const home = $('#home'),
   play = $('#play'),
   modal = $('#modal')
 let game = null,
-  toastTimer,
-  ctxAudio
-function tone(freq = 600, duration = 0.065, vol = 0.05, end = freq, type = 'sine', delay = 0) {
-  if (!data.sound || !window.AudioContext) return
-  ctxAudio ??= new AudioContext()
-  if (ctxAudio.state === 'suspended') ctxAudio.resume()
-  const t = ctxAudio.currentTime + delay,
-    o = ctxAudio.createOscillator(),
-    v = ctxAudio.createGain()
-  o.type = type
-  o.frequency.setValueAtTime(freq, t)
-  o.frequency.exponentialRampToValueAtTime(end, t + duration)
-  v.gain.setValueAtTime(vol, t)
-  v.gain.exponentialRampToValueAtTime(0.0001, t + duration)
-  o.connect(v)
-  v.connect(ctxAudio.destination)
-  o.start(t)
-  o.stop(t + duration)
-}
+  toastTimer
 function toast(s) {
   const el = $('#toast')
   el.textContent = s
@@ -47,12 +29,13 @@ function renderHome() {
  <nav>${[
    ['cup', '生涯模式', 'career'],
    ['bat', '快速对战', 'quick'],
+   ['whistle', '训练场', 'coach'],
    ['target', '残局挑战', 'challenges'],
-   ['lab', '试拍实验室', 'lab'],
  ]
    .map(([id, n, a]) => btn(`${icon(id)}<strong>${n}</strong>${icon('arrow')}`, a, 'mode'))
    .join('')}</nav>
  <footer>${[
+   ['lab', '试拍室', 'lab'],
    ['skill', '技能树', 'skills'],
    ['bag', '器材坊', 'shop'],
    ['book', '图鉴', 'book'],
@@ -71,6 +54,7 @@ let screen = '',
   previous = [],
   quick = { ai: 0, diff: 0, games: 1, venue: 0 },
   feed = 0,
+  course = nextCourse(data) || 'j',
   part = 0,
   tab = 0,
   selected = 0,
@@ -104,6 +88,7 @@ const titles = {
   settings: '游戏设置',
   help: '玩法说明',
   train: '专项训练',
+  coach: '训练场',
   pause: '暂停',
   result: '赛后总结',
   confirm: '结束对局',
@@ -125,6 +110,7 @@ function show(id, replace = false) {
     player(2, true, +portrait.dataset.rival, athletePose(2, true), false, false, 1, false)
     c = saveCtx
   }
+  if (id === 'coach') coachDemo($('#coachDemo'), course)
 }
 function back() {
   if (previous.length) {
@@ -174,7 +160,46 @@ function kitLine() {
 function listing(id, t, d, a, info = '') {
   return btn(icon(id) + `<span><b>${t}</b><small>${d}</small></span>${info}` + icon('arrow'), a, 'list')
 }
+function coachPage() {
+  const group = courseGroups.findIndex(([, keys]) => keys.includes(course))
+  const selected = techniques[course]
+  const learned = data.learned.includes(course)
+  const sound = btn(
+    icon(data.sound ? 'sound' : 'muted') + (data.sound ? '试听' : '静音'),
+    'listen',
+    'listen',
+    'aria-label="试听' + selected.name + '音效"',
+  )
+  const cards = courseGroups[group][1]
+    .map((key) => {
+      const has = data.learned.includes(key)
+      return btn(
+        `<kbd>${key.toUpperCase()}</kbd><b>${techniques[key].name}</b><small>${has ? '✓ 已学会' : '待学习'}</small>`,
+        'course:' + key,
+        'course' + (key === course ? ' chosen' : '') + (has ? ' known' : ''),
+        'aria-pressed="' + (key === course) + '"',
+      )
+    })
+    .join('')
+  return `<div class="academy">
+    <div class="coachHead"><b>${icon('whistle')} 周教练的技术课</b><span>已掌握 <strong>${data.learned.length}</strong> / ${courseKeys.length}</span></div>
+    ${segment(
+      courseGroups.map(([name]) => name),
+      group,
+      'group',
+    )}
+    <div class="courses">${cards}</div>
+    <article class="demo">
+      <div class="gym"><canvas id="coachDemo" width="540" height="432" aria-label="周教练示范${selected.name}"></canvas><span>动作示范</span></div>
+      <div class="notes"><h3><kbd>${course.toUpperCase()}</kbd>${selected.name}${sound}</h3><p>${selected.tip}</p>
+      <small>${selected.feed ? '来球 · ' + selected.feed : '我方发球'}　成功 ${courseGoal} 次${learned ? '完成复习' : '即可学会'}</small></div>
+    </article>
+    ${row(block('入门教学', 'tutorial'), block((learned ? '复习' : '学习') + ' · ' + selected.name, 'study:' + course, true))}
+    <small>全程手动跑位，课程不消耗精力。学会的技术会常驻操作栏。</small>
+  </div>`
+}
 const pages = {
+  coach: coachPage,
   restore:
     () => `<h3>${pendingSave.name} · Lv.${1 + Math.floor(pendingSave.xp / 100)}</h3><p>第 ${pendingSave.season} 赛季 · ${stages[pendingSave.stage]} · ${pendingSave.owned.length} 件器材</p>
  <p class="tip">确认导入会替换当前进度。保留原进度请先导出备份。</p>${row(block('取消', 'back'), block('确认替换', 'applySave', true))}`,
@@ -185,7 +210,7 @@ const pages = {
   )}${scout(quick.ai)}
  <div class="split"><div><div class="caption">难度</div>${segment(levels, quick.diff, 'diff')}</div><div><div class="caption">赛制 · 每局 11 分</div>${segment(['单局', '三局', '五局', '七局'], (quick.games - 1) / 2, 'games')}</div></div>
  <div class="venue"><span>场地</span>${segment(['海风天台', '阳光体育馆', '星耀主场'], quick.venue, 'venue')}</div>
- ${kitLine()}${row(block('入门教学', 'tutorial'), block('开始对战', 'start:quick', true))}`,
+ ${kitLine()}${row(block('入门教学', 'tutorial'), block('训练场', 'coach'), block('开始对战', 'start:quick', true))}`,
   career: () => {
     const s = data.stage
     return `<div class="season">第 ${data.season} 赛季　 第 ${data.week} 周 <span>精力　${'◆'.repeat(data.energy)}${'◇'.repeat(3 - data.energy)}</span></div>
@@ -193,7 +218,7 @@ const pages = {
  ${scout(ladder[s])}
  <p class="tip">首胜奖励　${gear[drops[s]][0]}　·　世界排名 #${rank()}</p>
  ${kitLine()}
- ${row(block('赞助合约', 'sponsor'), block('专项训练', 'train'), block('参加比赛', 'start:career', true))}
+ ${row(block('赞助合约', 'sponsor'), block('训练场', 'coach'), block('专项训练', 'train'), block('参加比赛', 'start:career', true))}
  <small>训练消耗 1 点精力，比赛消耗 2 点。精力不足时自动进入下一周。</small>`
   },
   sponsor: () =>
@@ -225,14 +250,22 @@ const pages = {
       )
       .join(''),
   train: () =>
+    '<p class="tip">每组 8 球，命中 5 球达标。缺少技术时，点击项目向周教练学习。</p>' +
     drills
-      .map(([n, d], i) =>
-        listing(['skill', 'target', 'bat', 'cup', 'book'][i], n, d, 'drill:' + i, data.best[i] + '/8'),
-      )
+      .map(([n, d], i) => {
+        const missing = missingCourse(data, i)
+        return listing(
+          ['skill', 'target', 'bat', 'cup', 'book'][i],
+          n,
+          d,
+          'drill:' + i,
+          missing ? '先学' + techniques[missing].name : data.best[i] + '/8',
+        )
+      })
       .join(''),
   lab: () => `<div class="intro">${icon('lab')}<div><h3>发球机试拍</h3><p>无限来球，实时测量旋转、球速和落台轨迹。暂停后可重新配拍。</p></div></div>
  <div class="caption">来球类型</div>${segment(['爆冲', '高吊', '下旋短球', '不转快球', '追身球'], feed, 'feed')}
- ${kitLine()}${row(block('开始试拍', 'start:lab', true))}`,
+ ${kitLine()}${row(block('训练场', 'coach'), block('开始试拍', 'start:lab', true))}`,
   profile:
     () => `<div class="intro"><span class="avatar"></span><div><h3>${data.name}　Lv.${level()}</h3><p>${sets[data.title][4]}　·　经验 ${data.xp % 100} / 100</p></div></div>
  <div class="metrics">${[
@@ -250,7 +283,8 @@ const pages = {
  <small>本地自动保存。移动游戏文件或更换浏览器前，建议导出一份存档。</small>
  <div class="caption">比赛成就 · 解锁球拍贴纸</div>
  ${achievements.map(([name, desc, color], i) => listing('cup', name, desc, 'sticker:' + i, data.medals.includes(i) ? (data.sticker === i ? '使用中' : color) : '未解锁')).join('')}`,
-  skills: () => `<p class="tip">可用技能点　${data.sp}　·　每 100 经验获得 1 点，2 / 4 级解锁特技</p>
+  skills: () => `<p class="tip">可用技能点　${data.sp}　·　每 100 经验获得 1 点，升级强化属性</p>
+ ${listing('whistle', '去训练场学技术', '跟周教练练球，学会后加入操作栏', 'coach', data.learned.length + '/' + courseKeys.length)}
  ${skills
    .map(
      (
@@ -262,7 +296,6 @@ const pages = {
    .join('')}`,
   settings: () => `${[
     ['sound', '音效', '击球、弹跳与得分音效'],
-    ['assist', '辅助追球', '自动横移接球，遇到短球自动上台'],
     ['motion', '动态镜头', '远近跟随、扣杀震动与粒子特效'],
   ]
     .map(
@@ -270,28 +303,29 @@ const pages = {
         `<div class="skillrow"><div><b>${n}</b><small>${d}</small></div>${btn(data[id] ? '开启' : '关闭', 'toggle:' + id, 'switch ' + (data[id] ? 'active' : ''))}</div>`,
     )
     .join('')}
+ <p class="tip">手动跑位　用 WASD、方向按钮或按住场地拖动。短球要自己上台。</p>
  <div class="caption">对局速度</div>${segment(['慢速 0.75×', '标准 1×', '快速 1.2×'], [0.75, 1, 1.2].indexOf(data.speed), 'speed')}
  ${row(block('玩法说明', 'help'), block('全屏切换', 'fullscreen'))}`,
   help: () =>
     segment(['新手入门', '进阶手法', '规则与养成'], page, 'page') +
     [
       `<h3>看回球点，变绿就挥拍</h3><p>按空格或点发球。台面蓝圈是来球落点，空中准星是回球点。白点进入绿区就能按键，细白线是最佳时机。黄色提示需要跑位或用指定手法。回球落上对方球台会亮绿勾。</p>
- <div class="guide"><kbd>J / K</kbd>交替加转削和不转削，降低对手节奏。<kbd>F</kbd>倒板交换正反手胶皮，再次倒板可复原。<kbd>L</kbd>抓半高机会球反攻。强攻普通球容易被对手反击。<kbd>I</kbd>短球上近台，抓高点反手爆挑。<kbd>WASD</kbd>前后左右移动。触屏可在场内按住拖动跑位。<kbd>← / →</kbd>瞄准左、右大角，↓ 回到自动落点。<kbd>Esc</kbd>暂停或返回。</div>`,
-      `<h3>发球、控制与救险</h3><div class="guide"><kbd>J K L U</kbd>发球前可倒板。依次为侧下、不转、急长、侧上。<kbd>U</kbd>中远台放短，近台反胶摆短、颗粒磕球。<kbd>H</kbd>兜拐侧削，配合瞄准改变侧旋。<kbd>O</kbd>极限放高球，扩大扑救范围并恢复重心。<kbd>Y N M</kbd>近台拱长或劈长、侧撇、刮打。<kbd>P V B</kbd>高吊过渡、侧身抢攻、反手快撕或弹击。</div>
- <p>球在身体右侧默认用正手，左侧用反手。近台 J 快削，远台 J 可借强上旋削出更转的下旋。触控点「更多」切换手法。</p>`,
+ <div class="guide"><kbd>WASD</kbd>手动前后左右移动，触屏按住场内拖动或按方向按钮。短球要自己上台，宽球要横移。<kbd>J</kbd>反手削球，借来球上旋削出下旋。<kbd>L</kbd>正手拉球，抓机会球抢攻。<kbd>← / →</kbd>瞄准左、右大角，↓ 恢复随机落点。<kbd>Esc</kbd>暂停或返回。</div>
+ <p>开局掌握这两招。到训练场向周教练学新技术，完成后会常驻操作栏。</p>`,
+      `<h3>周教练的技术课 · 已掌握 ${data.learned.length}/${courseKeys.length}</h3><div class="guide"><kbd>C K H</kbd>正手削、不转削、侧削。交替加转与不转扰乱节奏。<kbd>O</kbd>放高球扩大扑救范围，争取时间回位。<kbd>X</kbd>抓住冒高的机会球，正手扣杀。<kbd>P B V</kbd>高吊过渡、反手快撕或弹击、侧身抢攻。<kbd>I</kbd>近台反手爆挑，倒板换反胶可拧拉。<kbd>U</kbd>中远台放短，近台反胶摆短、颗粒磕球。<kbd>Y N M</kbd>近台拱长或劈长、侧撇、刮打。<kbd>F</kbd>倒板交换正反手胶皮，再次倒板可复原。<kbd>1 2 3 4</kbd>发球时选择勾手侧下、不转、高抛急长或勾手侧上。</div>`,
       `<h3>11 分制 · 净胜两分</h3><p>每两分交换发球，10 平后每分交换。削球内战一局有效相持达 90 秒且双方总分不足 18 分时，从下一分开始轮换发球。接发方完成 13 次回击即得分。</p>
  <h3>从校园到世界</h3><p>训练每组 8 球，完成 5 球达标。训练和比赛都赚经验，升级可自由加点。闯过五站赛事赢得签名装备，解锁更多海绵厚度和赞助。</p><p>存档在本机当前浏览器中。试拍室数据为游戏模拟值，正转速表示上旋，负值表示下旋。</p>`,
     ][page] +
     row(
-      !game ? block('跟练削中反攻', 'tutorial', true) : '',
+      !game ? block('入门教学', 'tutorial') + block('训练场', 'coach', true) : '',
       location.protocol !== 'file:'
         ? '<a class="block replay" href="docs/strokes.html" target="_blank" rel="noopener">动作慢放 ↗</a>'
         : '',
     ),
   pause: () =>
-    `${row(block('继续对局', 'resume', true), block('操作指南', 'help'))}${row(block('设置', 'settings'), game.practice ? block('调整球拍', 'shop') : '', block('退出对局', 'confirm'))}`,
+    `${row(block('继续对局', 'resume', true), block('操作指南', 'help'))}${row(block('设置', 'settings'), game.practice ? block('调整球拍', 'shop') : '', block(game.coaching ? '退出课程' : '退出对局', 'confirm'))}`,
   confirm: () =>
-    `<p>退出将放弃这次对局的成绩。</p>${row(block('继续对局', 'resume', true), block('确认退出', 'home'))}`,
+    `<p>${game.coaching ? '退出会清除本次练习的进度，已学会的技术会保留。' : '退出将放弃这次对局的成绩。'}</p>${row(block('继续对局', 'resume', true), block('确认退出', game.coaching ? 'backCoach' : 'home'))}`,
   result: () => resultPage(),
   shop: () => shopPage(),
   book: () => bookPage(),
@@ -403,7 +437,13 @@ function settle(win) {
   let bonus = '',
     xp = win ? 65 : 30,
     coins = win ? 160 : 65
-  if (cfg.mode === 'tutorial') {
+  if (g.coaching) {
+    if (win && !data.learned.includes(g.course)) {
+      data.learned.push(g.course)
+      bonus = '新技术已加入操作栏'
+    }
+    xp = coins = 0
+  } else if (cfg.mode === 'tutorial') {
     bonus = data.taught ? '' : '首次完成教学'
     xp = data.taught ? 0 : 50
     coins = data.taught ? 0 : 100
@@ -488,8 +528,16 @@ function confetti() {
 function resultPage() {
   const g = game,
     { win, bonus, gain } = outcome
+  if (g.coaching) {
+    const next = nextCourse(data, g.course)
+    return `${confetti()}<div class="result">${icon('whistle')}
+      <h3>${bonus ? '学会了' : '复习完成'} · ${techniques[g.course].name}</h3>
+      <p>${g.trials} 球中成功 ${g.success} 次　已掌握 ${data.learned.length} / ${courseKeys.length}</p>
+      <p class="tip">${bonus || '操作栏已保留这项技术'}　<kbd>${g.course.toUpperCase()}</kbd> ${techniques[g.course].name}</p>
+      </div>${row(block('返回训练场', 'backCoach'), block('快速对战', 'playQuick', !next), next ? block('下一课', 'nextCourse:' + next, true) : '')}`
+  }
   if (g.tutorial)
-    return `<div class="result">${icon('cup')}<h3>削中反攻 · 教学完成</h3><p>交替 J 和 K 扰乱节奏，机会球用 L 反攻，短球用 I 爆挑。</p>${bonus ? '<p class="tip">' + bonus + '　' + gain + '</p>' : ''}</div>${row(block('主菜单', 'home'), block('快速对战', 'playQuick', true))}`
+    return `<div class="result">${icon('cup')}<h3>削中反攻 · 教学完成</h3><p>用 J 反手削球稳住节奏，抓住机会用 L 正手拉球。更多技术可以找周教练学习。</p>${bonus ? '<p class="tip">' + bonus + '　' + gain + '</p>' : ''}</div>${row(block('主菜单', 'home'), block('快速对战', 'playQuick'), block('训练场', 'backCoach', true))}`
   const train = g.cfg.mode === 'train'
   return `${win ? confetti() : ''}<div class="result">${icon(win ? 'cup' : 'bat')}<h3>${train ? (win ? '训练达标' : '继续练习') : win ? '比赛胜利' : '惜败'}</h3>
  <strong>${train ? g.success + ' / 8' : g.history.join('　·　')}</strong><p>${train ? drills[g.drill][0] : g.reason}</p></div>
@@ -504,8 +552,7 @@ function resultPage() {
  <p class="tip">${gain}</p>${bonus ? '<p>' + bonus + '</p>' : ''}
  ${row(block('主菜单', 'home'), block(g.cfg.mode === 'career' ? '返回生涯' : '再来一次', 'again', true))}`
 }
-let more = false,
-  labData = null
+let labData = null
 const hud = $('#hud'),
   controls = $('#controls')
 function start(cfg) {
@@ -513,7 +560,7 @@ function start(cfg) {
   hide()
   home.hidden = true
   play.hidden = false
-  more = false
+  fingers.clear()
   paused = false
   labData = null
   resize()
@@ -521,17 +568,14 @@ function start(cfg) {
   game = new Match(cfg, data, (type, arg) => {
     if (type === 'reset') {
       sceneEvent(null, 'reset')
-      more = cfg.drill === 3
       return
     }
     if (type === 'end') {
       settle(arg)
       return
     }
-    if (type === 'shot' && arg.dir === -1) {
-      labData = arg
-      more = false
-    }
+    if (type === 'locked') return toast(techniques[arg].name + '还没学会，去训练场找周教练')
+    if (type === 'shot' && arg.dir === -1) labData = arg
     sceneEvent(game, type, arg)
   })
   lastTime = performance.now()
@@ -587,15 +631,57 @@ function labMetrics(f, compact) {
   return `<b>${b.label}</b><div>${b.timing || '发球'}</div><div>${b.spin} RPM</div><div>${b.speed} km/h</div><div>下沉 ${sink} cm</div>
  <svg viewBox="0 0 210 136"><path d="M5 70H205M5 102H205" stroke="#aec0d6" stroke-dasharray="4 3"/><path d="${d}" fill="none" stroke="#ffdb4d" stroke-width="3"/><path d="${side}" fill="none" stroke="#69f2fa" stroke-width="3"/></svg><div>黄 · 弧高　蓝 · 侧拐</div>`
 }
-function actionBtn(k, n) {
-  return btn(`<kbd>${k.toUpperCase()}</kbd>${n}`, 'key:' + k, 'action act-' + k)
+function actionBtn(k) {
+  const info = techniques[k]
+  const title = k.toUpperCase() + ' ' + info.name
+  return btn(
+    `<kbd>${k.toUpperCase()}</kbd><span>${info.short}</span>`,
+    'key:' + k,
+    'action act-' + k + (serveKeys.includes(k) ? ' service' : ''),
+    `title="${title}" aria-label="${title}"`,
+  )
+}
+function readyBox(g) {
+  let title = g.server ? '准备接发' : '基础开球'
+  let hint = g.server
+    ? '对手发球，点击准备'
+    : serveKeys.some((k) => g.canUse(k))
+      ? '也可选择下方的发球技术'
+      : '发球后自己调整站位'
+  const serveCourse = g.coaching && !g.server
+  const key = serveCourse ? g.course : ' '
+  if (g.coaching) {
+    title = serveCourse ? techniques[key].name : '开始跟练'
+    hint = serveCourse
+      ? '按 ' + key + ' 发球，还需成功 ' + (courseGoal - g.success) + ' 次'
+      : techniques[g.course].feed === '短球'
+        ? '按 W 或 ↑ 上近台，第一球会等你'
+        : '第一球会等你，后两球看准时机'
+  } else if (g.tutorial) {
+    title = '开始教学'
+    hint = '手动跑位，球会在回球点等你'
+  } else if (g.practice) {
+    title = g.drill < 0 ? '开始供球' : g.drill === 2 ? '基础开球' : '开始训练'
+    hint = g.drill < 0 ? '点击开始连续供球' : task(g)
+  }
+  const serve = btn(`${title} <kbd>${serveCourse ? key : '空格'}</kbd>`, 'key:' + key, 'block primary serve')
+  return `<div class="ready">${g.drill === 2 ? '' : serve}<small>${g.notice || hint}</small></div>`
+}
+function lessonHint(g, cue) {
+  if (g.tutorial) return lessons[g.lesson][3]
+  const name = g.course.toUpperCase() + ' ' + techniques[g.course].name
+  if (g.f.ball.depth < 0.44 && g.zone !== 0) return '按 W 或 ↑ 上近台，再用 ' + name
+  if ([reachIssues.left, reachIssues.forehand].includes(cue.move)) return '按 A 或 ← 向左让位，再用 ' + name
+  if ([reachIssues.right, reachIssues.backhand].includes(cue.move)) return '按 D 或 → 向右让位，再用 ' + name
+  if (g.course === 'f') return g.twiddled ? '倒板成功，按 J 反手削球' : '先按 F 倒板，再按 J 反手削回'
+  return (g.success ? '回球点变绿时按 ' : '第一球会等你，按 ') + name
 }
 function task(g) {
   if (g.drill === -1) return ''
   return [
     g.trials % 2 ? '退到远台回击' : '近台接短球',
     '瞄准' + (g.target < 0 ? '左' : '右') + '侧 · I 爆挑',
-    '先 F 倒板，再发' + serves[g.taskSpin],
+    g.twiddled ? '按 ' + g.taskSpin + ' 发' + serves[g.taskSpin] : '先 F 倒板，再按 ' + g.taskSpin + ' 发球',
     'O 放高球救险',
     '红色上旋 J · 黄色不转 K',
   ][g.drill]
@@ -604,23 +690,39 @@ function ui(g) {
   const inPlay = g.phase === 'in',
     ready = g.phase === 'ready',
     point = g.phase === 'point',
-    practice = g.practice
+    practice = g.practice,
+    guided = g.coaching || g.tutorial
   const me = g.points[0],
     opp = g.points[1],
-    r = rivals[g.ai]
+    r = guided ? coach : rivals[g.ai]
   const status = g.exp
     ? '轮换 · ' + g.receives + '/13 次回击'
     : g.rally
       ? '回合　' + g.rally + ' 板'
       : levels[g.diff] + ' · ' + (g.sets[0] + g.sets[1] + 1) + ' 局'
-  const title = g.tutorial
-    ? '新手教学 ' + Math.min(4, g.lesson + 1) + ' / 4'
-    : g.drill >= 0
-      ? task(g)
-      : practice
-        ? feeds[g.cfg.feed] + ' · 试拍'
-        : status
-  const key = [g.phase, g.lesson, g.rally, g.zone, g.flip, g.aim, g.notice, me, opp, g.trials].join(',')
+  const title = g.coaching
+    ? '跟练 · ' + techniques[g.course].name
+    : g.tutorial
+      ? '新手教学 ' + Math.min(4, g.lesson + 1) + ' / 4'
+      : g.drill >= 0
+        ? task(g)
+        : practice
+          ? feeds[g.cfg.feed] + ' · 试拍'
+          : status
+  const cue = inPlay && g.guide
+  const key = [
+    g.phase,
+    g.lesson,
+    g.rally,
+    g.zone,
+    g.flip,
+    g.aim,
+    g.notice,
+    me,
+    opp,
+    g.trials,
+    guided && cue.move?.[0],
+  ].join(',')
   const playerBars = hud.querySelectorAll('.me .meter i')
   if (playerBars.length === 2) {
     playerBars[0].style.width = g.stamina + '%'
@@ -628,73 +730,95 @@ function ui(g) {
   }
   if (lastHUD !== key) {
     lastHUD = key
-    const pointText = practice
+    const pointText = g.coaching
       ? g.winner
-        ? g.f?.dir === -1
-          ? '未达标'
-          : '漏接'
-        : '命中！'
-      : g.winner
-        ? '对手得分'
-        : '得分！'
+        ? '再试一次'
+        : '好球！'
+      : practice
+        ? g.winner
+          ? g.f?.dir === -1
+            ? '未达标'
+            : '漏接'
+          : '命中！'
+        : g.winner
+          ? '对手得分'
+          : '得分！'
     hud.innerHTML = `<div class="hudtop">
-   <div class="side me"><b>${data.name}${!g.server && !practice && !g.tutorial ? ' <i class="serveDot"></i>' : ''}</b>${bar('体力', g.stamina, '#4dea9d')}${bar('重心', g.balance, '#6fcfff')}</div>
-   <div class="score">${practice ? `<strong>${g.success} / ${g.drill >= 0 ? 8 : g.trials}</strong>` : `<span>${g.sets[0]}</span><strong>${me}</strong><em>:</em><strong>${opp}</strong><span>${g.sets[1]}</span>`}<small>${title}</small></div>
-   <div class="side rival"><b>${practice ? '发球机' : r[0]}${g.server && !practice && !g.tutorial ? ' <i class="serveDot"></i>' : ''}</b>${practice ? '<small>' + (g.drill >= 0 ? '第 ' + (g.trials + 1) + ' 球' : '自由练习') + '</small>' : bar('体力', g.aiStamina, '#4dea9d') + bar('节奏', g.rhythm, '#ffcf38')}</div>
+   <div class="side me"><b>${data.name}${!g.server && !practice && !guided ? ' <i class="serveDot"></i>' : ''}</b>${bar('体力', g.stamina, '#4dea9d')}${bar('重心', g.balance, '#6fcfff')}</div>
+   <div class="score">${g.coaching ? `<strong>${g.success} / ${courseGoal}</strong>` : practice ? `<strong>${g.success} / ${g.drill >= 0 ? 8 : g.trials}</strong>` : `<span>${g.sets[0]}</span><strong>${me}</strong><em>:</em><strong>${opp}</strong><span>${g.sets[1]}</span>`}<small>${title}</small></div>
+   <div class="side rival"><b>${practice ? '发球机' : r[0]}${g.server && !practice && !guided ? ' <i class="serveDot"></i>' : ''}</b>${guided ? '<small>' + (g.tutorial ? '入门教学' : '技术指导') + '</small>' : practice ? '<small>' + (g.drill >= 0 ? '第 ' + (g.trials + 1) + ' 球' : '自由练习') + '</small>' : bar('体力', g.aiStamina, '#4dea9d') + bar('节奏', g.rhythm, '#ffcf38')}</div>
    </div>
    <div class="gameTools">${round('pause', 'pause', '暂停')}${round('help', 'gamehelp', '操作指南')}</div>
    ${g.cfg.mode === 'lab' ? '<div class="readout' + (inPlay ? ' compact' : '') + '">' + labMetrics(labData, inPlay) + '</div>' : ''}
    <div class="loadout"><span>${['近台', '中台', '远台'][g.zone]}</span><i class="${g.flip ? 'black' : ''}"></i>正 ${gear[data.kit[g.flip ? 2 : 1]][5]}　反 ${gear[data.kit[g.flip ? 1 : 2]][5]}</div>
-   ${ready ? `<div class="ready">${btn((g.tutorial ? '开始教学' : g.server ? (practice ? (g.drill < 0 ? '开始供球' : '开始训练') : '准备接发') : '发球') + ' <kbd>空格</kbd>', 'key: ', 'block primary serve')}<small>${g.tutorial ? '球会在击球点等你，跟着提示挥拍' : practice ? (g.drill === -1 ? '点击开始连续供球' : task(g)) : g.server ? '对手发球，点击准备' : '我方发球，可在下方选择手法'}</small></div>` : ''}
-   ${g.tutorial && inPlay ? `<div class="lesson">${lessons[g.lesson][3]}</div>` : ''}
+   ${ready ? readyBox(g) : ''}
+   ${guided && inPlay ? `<div class="lesson">${lessonHint(g, cue)}</div>` : ''}
    ${point ? `<div class="point ${g.winner ? 'lose' : ''}"><b>${pointText}</b><small>${g.reason}</small></div>` : ''}`
   }
-  const state = [
-    ready,
-    g.tutorial ? g.lesson : -1,
-    g.twiddled,
-    g.server,
-    more,
-    g.phase,
-    g.f?.ball.chance,
-    g.f?.ball.depth < 0.44,
-    g.aim,
-  ].join(',')
+  const hint =
+    guided && (inPlay || (ready && !g.server))
+      ? g.lessonKey
+      : g.drill === 2 && ready
+        ? g.twiddled
+          ? g.taskSpin
+          : 'f'
+        : cue.ready && g.drill !== 4
+          ? suggestedKey(g, cue)
+          : ''
+  const stance = inPlay && ['j', 'l', 'v'].map((k) => Number(!!g.stanceIssue(k, cue.point.x))).join('')
+  const state = [g.phase, g.aim, g.zone, g.server, hint, g.f?.ball.chance, stance].join(',')
   if (state !== lastControls) {
+    // Build once per match. The buttons keep their slots, including between
+    // serves, after each rally, and while fingers are held on the move pad.
+    if (!lastControls) {
+      const keys = [...data.learned]
+      if (g.course && !keys.includes(g.course)) keys.push(g.course)
+      const count = keys.length
+      controls.className = count > 10 ? 'full' : count > 6 ? 'many' : ''
+      const columns = count <= 6 ? count : Math.ceil(count / 2)
+      controls.innerHTML = `<div class="movePad">${[
+        ['w', '↑'],
+        ['a', '←'],
+        ['s', '↓'],
+        ['d', '→'],
+      ]
+        .map(([k, n]) =>
+          btn(
+            '<kbd>' + k.toUpperCase() + '</kbd>' + n,
+            'move:' + k,
+            '',
+            'aria-label="' + k.toUpperCase() + ' ' + n + '"',
+          ),
+        )
+        .join('')}</div>
+      <div class="aim">落点 ${['左', '随机', '右'].map((n, i) => btn(n, 'aim:' + i)).join('')}</div>
+      <div class="actions" style="--columns:${columns};--narrow:${Math.min(count, count > 12 ? 4 : 3)}">${keys.map(actionBtn).join('')}</div>`
+      fitCourt()
+    }
     lastControls = state
-    let buttons =
-      ready && !g.server
-        ? serves
-        : more
-          ? { o: '放高球', h: '侧削', y: '拱/劈', n: '撇', m: '刮', b: '快撕', p: '高吊', v: '侧身' }
-          : { j: '加转削', k: '不转削', l: '反攻', i: '爆挑', u: '放短' }
-    controls.className =
-      (g.tutorial && inPlay
-        ? 'learn learn-' + (g.lesson === 1 && !g.twiddled ? 'f' : lessons[g.lesson][1]) + ' '
-        : '') + (more ? ' more' : '')
-    controls.innerHTML = `<div class="movePad">${[
-      ['w', '↑'],
-      ['a', '←'],
-      ['s', '↓'],
-      ['d', '→'],
-    ]
-      .map(([k, n]) => btn('<kbd>' + k.toUpperCase() + '</kbd>' + n, 'move:' + k))
-      .join('')}</div>
-  <div class="aim">落点 ${['左', '自动', '右'].map((n, i) => btn(n, 'aim:' + i, i === g.aim + 1 ? 'active' : '')).join('')}</div>
-  <div class="actions">${actionBtn('f', '倒板')}${Object.entries(buttons)
-    .map(([k, s]) => actionBtn(k, s))
-    .join('')}${!ready || g.server ? btn(more ? '收起' : '更多', 'more', 'action') : ''}</div>`
+    controls
+      .querySelectorAll('.aim button')
+      .forEach((button, i) => button.classList.toggle('active', i === g.aim + 1))
+    for (const button of controls.querySelectorAll('.action')) {
+      const k = button.dataset.do.slice(4)
+      const allowed =
+        k === 'f'
+          ? !point
+          : serves[k]
+            ? ready && !g.server
+            : inPlay &&
+              (k !== 'x' || g.f.ball.chance) &&
+              (!tableKeys.includes(k) || g.zone === 0) &&
+              !g.stanceIssue(k, cue.point.x)
+      button.classList.toggle('inactive', !allowed || (guided && k !== hint))
+      button.classList.toggle('suggest', k === hint)
+    }
   }
-  const cue = inPlay && g.guide
-  controls.classList.toggle('chance', !!(cue.ready && !cue.only && g.f.ball.chance))
-  controls.classList.toggle('short', !!(cue.ready && cue.key !== 'o' && g.f.ball.depth < 0.44))
-  controls.classList.toggle('away', inPlay && g.zone !== 0)
-  controls.classList.toggle('saveLob', !!(cue.ready && cue.key === 'o'))
 }
 function doAction(a) {
   const [op, arg] = a.split(':'),
     n = Number(arg)
-  if (op !== 'key' && op !== 'move') tone()
+  if (!['key', 'move', 'listen', 'sound'].includes(op)) tone()
   if (titles[op] && !['pause', 'result'].includes(op)) {
     if (op === 'help') page = 0
     show(op)
@@ -708,13 +832,14 @@ function doAction(a) {
       leave()
       break
     case 'sound':
-      data.sound = !data.sound
+      setSound(!data.sound)
       save()
       renderHome()
       tone()
       break
     case 'toggle':
-      data[arg] = !data[arg]
+      if (arg === 'sound') setSound(!data.sound)
+      else data[arg] = !data[arg]
       refresh()
       renderHome()
       break
@@ -749,6 +874,8 @@ function doAction(a) {
     case 'applySave':
       if (pendingSave) {
         data = pendingSave
+        setSound(data.sound)
+        course = nextCourse(data) || 'j'
         pendingSave = null
         save()
         renderHome()
@@ -849,6 +976,29 @@ function doAction(a) {
       data.edge = !data.edge
       refresh()
       break
+    case 'course':
+      course = arg
+      show('coach', true)
+      break
+    case 'group': {
+      const keys = courseGroups[n][1]
+      course = keys.find((k) => !data.learned.includes(k)) || keys[0]
+      show('coach', true)
+      break
+    }
+    case 'listen':
+      if (data.sound) previewTechnique(course)
+      else toast('音效已关闭，可以在设置里开启')
+      break
+    case 'study':
+      start({ mode: 'coach', course: arg, venue: 1 })
+      break
+    case 'backCoach':
+    case 'nextCourse':
+      leave()
+      if (arg) course = arg
+      show('coach')
+      break
     case 'tutorial':
       start({ mode: 'tutorial' })
       break
@@ -873,9 +1023,14 @@ function doAction(a) {
         })
       if (arg === 'lab') start({ mode: arg, feed })
       break
-    case 'drill':
-      start({ mode: 'train', drill: n, venue: 1 })
+    case 'drill': {
+      const missing = missingCourse(data, n)
+      if (missing) {
+        course = missing
+        show('coach')
+      } else start({ mode: 'train', drill: n, venue: 1 })
       break
+    }
     case 'challenge':
       start({
         mode: 'challenge',
@@ -909,9 +1064,6 @@ function doAction(a) {
     case 'aim':
       game.aim = n - 1
       break
-    case 'more':
-      if (!game.tutorial) more = !more
-      break
   }
 }
 document.addEventListener('click', (e) => {
@@ -928,7 +1080,7 @@ document.addEventListener('keydown', (e) => {
     return
   }
   if (!game || paused) return
-  const key = e.code.startsWith('Key') ? e.code.slice(-1).toLowerCase() : e.key
+  const key = /^(Key[A-Z]|Digit[1-4]|Numpad[1-4])$/.test(e.code) ? e.code.at(-1).toLowerCase() : e.key
   if (['a', 's', 'd', 'w'].includes(key)) {
     game.keys.add(key)
     return
@@ -937,7 +1089,7 @@ document.addEventListener('keydown', (e) => {
   if (key.startsWith('Arrow')) {
     e.preventDefault()
     game.aim = key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : 0
-  } else if (shots[key] || key === 'f' || key === ' ' || key === 'Enter') {
+  } else if (Object.hasOwn(techniques, key) || key === ' ' || key === 'Enter') {
     e.preventDefault()
     game.input(key)
   }
