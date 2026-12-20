@@ -51,6 +51,10 @@ async function check() {
   await click('settings', 'speed:0', 'back', 'quick', 'ai:1', 'venue:2', 'start:quick')
   await press('f')
   assert(await read('game.flip'))
+  // The opponent can otherwise miss the twiddled serve before a return is possible.
+  await p.evaluate(() => {
+    game.rand = () => 0.8
+  })
   await press('Space')
   await p.waitForFunction(() => game.phase === 'in' && game.f.t > game.inputAt - 0.12)
   await press('j')
@@ -188,6 +192,51 @@ async function check() {
   assert.equal(await read('data.name'), '风之削')
   await click('back')
   console.log('✓ 存档导出、确认后导入、拒绝无效文件')
+  const transitions = await p.evaluate(() => {
+    resize()
+    const errors = []
+    const d = { ...data, motion: true, sound: false }
+    const reset = () => new Match({ mode: 'quick' }, d, (type, arg) => sceneEvent(game, type, arg))
+    for (const server of [0, 1]) {
+      game = reset()
+      game.points = [server * 2, 0]
+      game.reset()
+      renderGame(game)
+      if (poses[server].pose.palm !== 1) errors.push('open palm')
+      game.input(' ')
+      const lift = leadFrame(game, 0.08)
+      if (!lift || +lift.front !== server || !lift.toss) errors.push('toss')
+      renderGame(game, lift)
+      if (leadFrame(game, 0.18) || leadIn) errors.push('toss end')
+    }
+    for (const motion of [true, false]) {
+      game = reset()
+      game.d.motion = motion
+      game.z = 1
+      game.launch(1, aiFeed('爆冲'), -0.65)
+      game.x = game.contactX + 0.26
+      game.time = 1.2
+      game.f.t = game.inputAt
+      renderGame(game)
+      const previous = poses[0].pose
+      game.input('v')
+      if (game.phase !== 'out' || game.f.ball.back || game.stats.returns !== 1) errors.push('pivot')
+      if (!!leadIn !== motion) errors.push('motion toggle')
+      if (motion) {
+        const mid = leadFrame(game, leadIn.duration / 2)
+        if (!(mid.pose.rootX < previous.rootX && mid.pose.rootX > leadIn.target.rootX)) errors.push('step')
+        renderGame(game, mid)
+        if (leadFrame(game, 0.15) || game.f.t !== 0) errors.push('pivot end')
+      }
+      renderGame(game)
+      if (poses[0].pose.cross !== 0) errors.push('forehand finish')
+    }
+    sceneEvent(null, 'reset')
+    game = null
+    return errors
+  })
+  assert.deepEqual(transitions, [])
+  console.log('✓ 双方抛球、临时侧身换步、关闭动态效果，击球时机不变')
   for (const [width, height] of [
     [320, 568],
     [390, 844],
@@ -260,11 +309,26 @@ async function check() {
       isolated.width = canvas.width
       isolated.height = canvas.height
       c = isolated.getContext('2d')
-      let paddle, center, ballZ, pixelRadius
+      let paddle, farPaddle, center, ballZ, pixelRadius
+      const drawOrder = []
+      const shirt = drawShirt,
+        head = drawHead
+      drawShirt = (...args) => {
+        drawOrder.push('shirt')
+        shirt(...args)
+      }
+      drawHead = (...args) => {
+        drawOrder.push('head')
+        head(...args)
+      }
       const ellipse = c.ellipse.bind(c)
       c.ellipse = function (x, y, rx, ry, ...args) {
         const location = () => new DOMPoint(x, y).matrixTransform(c.getTransform())
-        if (x === 0 && y === -32 && rx === 19 && ry === 22) paddle = location()
+        if (x === 0 && y === -32 && rx === 19 && ry === 22) {
+          drawOrder.push('bat')
+          farPaddle = paddle
+          paddle = location()
+        }
         if (rx === ry && rx === ballRadius(ballZ) + 1) {
           center = location()
           const m = c.getTransform()
@@ -296,10 +360,12 @@ async function check() {
         }
         for (const [feed, depth, side, key] of [
           ['短球', 0, -0.3, 'i'],
+          ['短球', 0, 0.3, 'i'],
           ['高吊', 1, 0.45, 'k'],
           ['平击', 2, -0.8, 'j'],
           ['爆冲', 1, 0.9, 'o'],
           ['机会球', 1, 0.32, 'l'],
+          ['爆冲', 1, -0.66, 'v'],
         ]) {
           game = new Match({ mode: 'quick' }, data, (type, arg) => sceneEvent(game, type, arg))
           game.z = depth
@@ -312,7 +378,9 @@ async function check() {
           if (game.phase !== 'out') issues.push('stroke ' + feed)
           ballZ = game.f.from.z
           paddle = center = null
+          drawOrder.length = 0
           renderGame(game)
+          if (drawOrder.join() !== 'shirt,head,bat,bat,shirt,head') issues.push('arm occlusion')
           if (
             !paddle ||
             !center ||
@@ -321,7 +389,41 @@ async function check() {
           )
             issues.push('contact ' + feed)
         }
+        for (const [ai, aim, key] of [
+          [0, 1, 'j'],
+          [3, 1, 'j'],
+          [5, -1, 'k'],
+          [5, 1, 'j'],
+          [1, 1, 'o'],
+        ]) {
+          game = new Match(
+            { mode: 'quick', ai },
+            data,
+            (type, arg) => sceneEvent(game, type, arg),
+            () => 0.81,
+          )
+          game.z = 1
+          game.launch(1, aiFeed('爆冲'), -0.5)
+          game.x = game.contactX + 0.26
+          game.f.t = game.inputAt
+          game.time = 1.2
+          game.aim = aim
+          game.input(key)
+          game.f.t = 1
+          game.botX = game.f.botGoal
+          game.time += game.f.duration
+          const prep = strokeCue(game, true)
+          game.reply()
+          if (game.f.ball.back !== prep.back) issues.push('rival switch')
+          ballZ = game.f.from.z
+          farPaddle = paddle = center = null
+          renderGame(game)
+          if (!center || !farPaddle || Math.hypot(farPaddle.x - center.x, farPaddle.y - center.y) > 0.5)
+            issues.push('far contact ' + ai)
+        }
       }
+      drawShirt = shirt
+      drawHead = head
       c = screenContext
       game = null
       play.hidden = true
@@ -352,7 +454,7 @@ async function check() {
     assert.deepEqual(overflow, [], width + 'px 溢出 ' + JSON.stringify(overflow))
   }
   assert.deepEqual(errors, [])
-  console.log('✓ 九种尺寸下检查跑位、按键、准星、拍面、球体缩放与触台位置，无浏览器错误')
+  console.log('✓ 九种尺寸下检查跑位、按键、准星、双方拍心、手臂遮挡、球体缩放与触台位置，无浏览器错误')
 }
 check()
   .catch((e) => {

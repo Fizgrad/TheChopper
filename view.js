@@ -71,12 +71,13 @@ function grad(y, y2, ...colors) {
   colors.forEach((s, i) => g.addColorStop(i / (colors.length - 1), s))
   return g
 }
-function racket(x, y, angle, flip, edge) {
+function racket(x, y, angle, flip, edge, face = 1) {
   c.save()
   c.translate(x, y)
   c.rotate(angle)
   rect(-5, -18, 10, 30, 3, '#ffc367', ink, 2.5)
   rect(-4, -14, 3, 24, 1, '#c47639')
+  c.scale(face, 1)
   oval(0, -32, 19, 22, '#ffcc78', ink, 3)
   oval(
     -1,
@@ -93,53 +94,119 @@ function racket(x, y, angle, flip, edge) {
   path('M-15 -36Q-12 -53 3 -50Q-10 -45 -15 -36', '#ffffff73', null)
   c.restore()
 }
-function player(t, front, id, move, swing, flip, exhaust, hand, edge) {
-  const color = front ? rivals[id][3] : '#ed3240',
-    hair = front ? rivals[id][4] : '#19233e'
-  const step = move ? Math.sin(t * 22) : 0
-  const bob = 2 * Math.sin(t * 5) + Math.abs(step) * 3
-  const skin = '#ffcd9e',
-    shadow = '#ef9268'
-  const swingAmt = swing ? Math.sin(swing.t * Math.PI) : 0
-  const lift = bob + swingAmt * 5
-  const lean = step * 0.055 + (swing?.back ? 1 : -1) * swingAmt * 0.14
-  c.save()
-  oval(0, swing?.air || 0, 68, 12, '#64364c42')
+const skin = '#ffcd9e'
+function drawLegs(p, color) {
+  const [hx, hy] = p.hip
   for (const s of [-1, 1]) {
+    const [fx, fy] = p.shoes[s > 0 ? 1 : 0]
+    const thigh = [hx + s * 17, hy + 5]
+    const knee = [mix(thigh[0], fx, 0.78) + s * clamp((hy + 57) * 0.53, -1, 10), mix(hy, fy, 0.46)]
+    const ankle = [fx, fy - 11]
+    for (const [tint, w] of [
+      [ink, 21],
+      [skin, 16],
+    ]) {
+      line(thigh, knee, tint, w)
+      line(knee, ankle, tint, w)
+    }
+    line(knee, ankle, '#fff', 16)
+    line(knee, [mix(knee[0], fx, 0.25), mix(knee[1], fy - 11, 0.25)], color, 16)
+    line(thigh, [mix(thigh[0], knee[0], 0.49), hy + 9], ink, 31)
+    line(thigh, [mix(thigh[0], knee[0], 0.49), hy + 9], '#1d3259', 26)
+    line([hx + s * 25, hy], [mix(thigh[0], knee[0], 0.45) + 8 * s, hy + 12], '#fff', 3)
     c.save()
+    c.translate(fx, fy)
     c.scale(s, 1)
-    c.translate(step * s * 8, -Math.max(0, step * s) * 10)
-    path('M10 -50L16 -20L33 -12L37 -41Z', skin)
-    path('M16 -30L33 -27L35 -11L18 -16Z', 'white')
-    line([18, -26], [32, -23], color, 3)
-    path('M14 -13Q14 -20 22 -18L32 -21Q39 -14 47 -13Q53 -11 50 -3Q43 2 16 -3Z', '#f6fbff')
-    path('M16 -7Q30 -3 49 -8L49 -3Q34 1 16 -3Z', color, ink, 1.7)
-    path('M23 -14L33 -9L41 -13L33 -12Z', color, null)
+    c.rotate(clamp((hx * s - 5) * -0.011, -0.1, 0.24))
+    path('M-12 -4L-12 -13Q-9 -18 0 -15L6 -17Q8 -12 19 -10Q25 -9 24 -3Q14 2 -12 -1Z', '#f6fbff')
+    path('M-11 -6Q1 -3 24 -6L24 -2Q6 2 -11 -1Z', color, ink, 1.7)
+    path('M-6 -13L4 -8L15 -11L5 -11L1 -14Z', color, null)
     c.restore()
   }
-  c.translate(0, lift)
-  path('M-26 -65L27 -65L39 -35L8 -32L0 -41L-8 -32L-39 -35Z', '#1d3259')
-  line([-29, -54], [-34, -38], '#fff', 3)
-  line([29, -54], [34, -38], '#fff', 3)
-  c.rotate(lean)
-  for (let s of [-1, 1]) {
-    if ((front ? -1 : 1) === s) continue
-    c.save()
-    c.scale(s, 1)
-    path('M26 -84L50 -63L62 -71L70 -58Q48 -35 23 -62Z', skin)
-    oval(64, -65, 10, 11, skin, ink)
-    path('M23 -91L46 -76L35 -57L17 -65Z', color)
-    line([38, -77], [31, -64], '#fff', 4)
-    c.restore()
-  }
-  path('M-25 -93Q-40 -82 -31 -55L-34 -48Q0 -41 34 -48L31 -55Q40 -82 25 -93Z', color)
-  path('M-31 -81L-14 -50L-27 -52L-31 -58M25 -85L29 -58L9 -51', '#1313374d', null)
-  path('M-31 -62L-8 -53L-30 -56M30 -71L9 -54L31 -63', '#ffdd62', null)
-  if (!front) label('7', 0, -66, 29, 'white', null, 'Title')
-  else path('M-17 -89L0 -74L16 -89M-10 -82L0 -61L11 -83', '#fff8cd', null)
   c.save()
-  c.translate(0, -124)
-  c.rotate(Math.sin(t * 4) * 0.025)
+  c.translate(hx, hy)
+  path('M-24 -10L23 -10L26 7L0 12L-26 7Z', '#1d3259', null)
+  c.restore()
+}
+function drawShirt(p, front, color) {
+  const [hx, hy] = p.hip
+  const [cx, cy] = p.chest
+  const width = 29 - Math.abs(p.turn) * 6
+  c.save()
+  c.translate(hx, hy)
+  // Shear the shoulder line independently of the planted hips.
+  c.transform(width / 29, p.slope / 30, (hx - cx) / 30, (hy - cy) / 30, 0, 0)
+  path('M-24 -41Q-37 -32 -29 -7L-31 3Q0 11 31 3L29 -7Q37 -32 24 -41Z', color)
+  path('M-31 -29L-14 2L-27 0L-31 -6M25 -33L29 -6L9 1', '#1313374d', null)
+  path('M-31 -10L-8 -1L-30 -4M30 -19L9 -2L31 -11', '#ffdd62', null)
+  c.translate((front ? 1 : -1) * p.turn * 10, 0)
+  c.scale(1 - Math.abs(p.turn) * 0.24, 1)
+  if (!front) label('7', 0, -13, 27, 'white', null, 'Title')
+  else path('M-17 -37L0 -22L16 -37M-10 -30L0 -9L11 -31', '#fff8cd', null)
+  c.restore()
+}
+function drawArm(shoulder, elbow, hand, color, bat, palm = 0) {
+  const sleeve = [mix(shoulder[0], elbow[0], 0.74), mix(shoulder[1], elbow[1], 0.74)]
+  for (const [tint, w] of [
+    [ink, 20],
+    [skin, 15],
+  ]) {
+    line(shoulder, elbow, tint, w)
+    line(elbow, hand, tint, w)
+  }
+  line(shoulder, sleeve, ink, 25)
+  line(shoulder, sleeve, color, 20)
+  const dir = Math.atan2(elbow[1] - shoulder[1], elbow[0] - shoulder[0])
+  const cuff = (s) => [sleeve[0] - Math.sin(dir) * s, sleeve[1] + Math.cos(dir) * s]
+  line(cuff(-8), cuff(8), '#fff8cd', 3)
+  if (bat) {
+    const band = (k) => [mix(elbow[0], hand[0], k), mix(elbow[1], hand[1], k)]
+    line(band(0.59), band(0.72), '#fff', 16)
+    racket(...hand, bat.angle, bat.flip, bat.edge, bat.face)
+  }
+  oval(...hand, 10 + palm * 6, 10 - palm * 3, skin, ink)
+  if (bat) {
+    c.save()
+    c.translate(...hand)
+    c.rotate(bat.angle)
+    path('M-6 -5Q-4 -12 1 -9L5 -6', skin, '#bd683e', 1.7)
+    c.restore()
+  }
+}
+function player(t, front, id, p, flip, exhaust, twiddle, edge) {
+  const color = front ? rivals[id][3] : '#ed3240'
+  const hair = front ? rivals[id][4] : '#19233e'
+  const twist = Math.cos(twiddle * Math.PI)
+  const backFace = p.cross > 0.5 ? !flip : flip
+  const bat = {
+    angle: p.angle,
+    flip: twist > 0 ? !backFace : backFace,
+    edge,
+    face: Math.max(0.14, Math.abs(twist * (1 - 0.76 * Math.sin(p.cross * Math.PI)))),
+  }
+  c.save()
+  if (front) c.scale(-1, 1)
+  c.translate(p.rootX, p.rootY)
+  if (!front) oval(0, p.jump, 81, 14, '#fff4a05e', '#fffcaf', 2.5)
+  oval(0, p.jump, 69, 12, '#64364c42')
+  drawLegs(p, color)
+  const freeArm = () => drawArm(p.freeShoulder, p.freeElbow, p.freeHand, color, null, p.palm)
+  if (!front || p.palm < 0.5) freeArm()
+  const playingArm = () => drawArm(p.shoulder, p.elbow, p.wrist, color, bat)
+  // The playing arm passes in front of the chest on BOTH sides of the net.
+  // From the rear it disappears behind the shirt and head, never over the 7.
+  if (!front) playingArm()
+  drawShirt(p, front, color)
+  drawHead(t, front, id, color, hair, exhaust, p)
+  if (front && p.palm >= 0.5) freeArm()
+  if (front) playingArm()
+  c.restore()
+}
+function drawHead(t, front, id, color, hair, exhaust, p) {
+  c.save()
+  c.translate(...p.head)
+  c.rotate(p.tilt)
+  if (front) c.scale(-1, 1)
   if (front && (id === 1 || id === 4)) {
     oval(40, -34, 20, 26, hair, ink)
     path('M42 -39Q71 -52 68 4L58 -3L57 18Q42 2 42 -39Z', hair)
@@ -147,6 +214,8 @@ function player(t, front, id, move, swing, flip, exhaust, hand, edge) {
   oval(0, -3, 50, 49, hair, ink, 3.5)
   if (front) {
     for (let s of [-1, 1]) oval(s * 43, 11, 9, 11, skin, ink)
+    c.save()
+    c.translate(-p.gaze * 5, 0)
     oval(0, 6, 43, 39, skin, ink)
     for (let s of [-1, 1]) {
       c.save()
@@ -154,15 +223,17 @@ function player(t, front, id, move, swing, flip, exhaust, hand, edge) {
       oval(30, 24, 8, 4, '#fa957b')
       if (t % 4.5 > 0.14) {
         oval(19, 11, 10, 13, 'white')
-        oval(17, 10, 7.8, 12, '#251d33')
-        oval(17, 15, 5, 5, '#854a38')
-        oval(15, 6, 3.3, 4, 'white')
+        const look = 17 - s * p.gaze * 2.2
+        oval(look, 10, 7.8, 12, '#251d33')
+        oval(look, 15, 5, 5, '#854a38')
+        oval(look - 2, 6, 3.3, 4, 'white')
         path('M8 5Q18 -1 31 0L29 4Q20 1 8 9', '#171929', null)
       } else line([10, 12], [28, 10], ink, 3)
       line([9, 0], [28, -8], ink, 3.4)
       c.restore()
     }
     path(exhaust ? 'M-6 32Q0 17 6 32Z' : 'M-6 29Q0 33 7 27', exhaust ? '#ac3741' : null, ink, 2.3)
+    c.restore()
   }
   const spikes =
     'M-42 10L-58 -9L-47 -10L-61 -34L-42 -29L-46 -51L-25 -45L-12 -63L-4 -48Q11 -64 35 -59L24 -50L53 -47L43 -34L60 -25L48 -17L54 -2L41 10'
@@ -188,7 +259,12 @@ function player(t, front, id, move, swing, flip, exhaust, hand, edge) {
       '#0d1630',
       null,
     )
-    const flutter = 8 * Math.sin(t * 7)
+    c.save()
+    c.translate(72 * p.cross, 0)
+    c.translate(-36, 0)
+    c.rotate(-p.cross * 2.18)
+    c.translate(36, 0)
+    const flutter = 7 * Math.sin(t * 7)
     path(
       `M-34 -8Q-57 -4 -73 ${10 + flutter}L-98 ${7 + flutter}Q-87 ${30 + flutter} -66 20L-41 4Q-55 29 -79 ${35 + flutter}L-64 ${42 + flutter}Q-38 27 -34 -8Z`,
       color,
@@ -196,11 +272,31 @@ function player(t, front, id, move, swing, flip, exhaust, hand, edge) {
       2,
     )
     oval(-36, -3, 10, 8, color, ink)
-    oval(45, 11, 7, 10, skin, ink)
+    c.restore()
+    c.save()
+    if (p.gaze < 0) c.scale(-1, 1)
+    if (p.set > 0) {
+      c.save()
+      c.globalAlpha = Math.abs(p.gaze)
+      path('M40 -2Q56 -5 52 14L55 18L50 20Q48 32 27 35L35 22L36 11Z', skin, ink, 2)
+      oval(49, 10, 2.5, 6, ink)
+      line([46, 1], [51, 4], ink, 2.5)
+      c.restore()
+    }
+    c.restore()
+    c.save()
+    c.globalAlpha = 1 - p.cross
+    oval(45 - 8 * p.set, 12, 7, 10, skin, ink)
+    c.globalAlpha = p.cross
+    oval(-45 + 8 * p.set, 12, 7, 10, skin, ink)
+    c.restore()
   }
   if (front && id === 2) {
+    c.save()
+    c.translate(-p.gaze * 5, 0)
     for (const s of [-1, 1]) rect(s * 19 - 13, 1, 26, 21, 6, '#b5f4ff33', ink, 3)
     line([-6, 9], [6, 9], ink, 3)
+    c.restore()
   }
   if (front && id === 3) path('M11 -43L14 -24L21 -33L24 -17L37 -42L25 -35L28 -46Z', '#ffc543', null)
   if (front && id === 4)
@@ -208,50 +304,6 @@ function player(t, front, id, move, swing, flip, exhaust, hand, edge) {
       oval(36 + Math.sin(j * 1.257) * 6, -17 + Math.cos(j * 1.257) * 6, 4, 4, 'white')
   if (front && id === 5) path('M-22 -54L-8 -34L5 -39L-2 -30L-11 -26Z', '#dceaff', null)
   if (exhaust) path('M48 -8Q30 17 47 17Q60 16 48 -8', '#83dfff', '#fff', 2)
-  c.restore()
-  // Arm follows the ball on contact and finishes across the body.
-  const s = front ? -1 : 1
-  let hx = s * 57,
-    hy = -65,
-    a = s * 0.86
-  if (swing) {
-    const f = Math.min(1, swing.t * 1.6),
-      w = swing.weight
-    const cut = !swing.attack
-    const side = swing.back ? -1 : 1
-    // Invert the torso animation before aiming the paddle center at the ball.
-    const x = swing.dx * Math.cos(lean) + (swing.dy - lift) * Math.sin(lean)
-    const y = (swing.dy - lift) * Math.cos(lean) - swing.dx * Math.sin(lean)
-    const angle = Math.atan2(x - s * 26, -y - 82)
-    a = mix(a, angle + side * s * (cut ? 1 : -1) * f, w)
-    hx = mix(hx, x - Math.sin(a) * 32 - side * s * f * 44, w)
-    hy = mix(hy, y + Math.cos(a) * 32 + (cut ? 38 : -42) * f, w)
-  }
-  // Bound the arm's reach during recovery, including a sprint after a wide save.
-  const reach = Math.hypot(hx - 26 * s, hy + 82)
-  if (reach > 88) {
-    hx = 26 * s + ((hx - 26 * s) * 88) / reach
-    hy = -82 + ((hy + 82) * 88) / reach
-  }
-  const elbow = [(hx + s * 29) / 2 + s * 9, (hy - 78) / 2 + 12]
-  for (let [col, w] of [
-    [ink, 20],
-    [skin, 15],
-  ]) {
-    line([s * 26, -82], elbow, col, w)
-    line(elbow, [hx, hy], col, w)
-  }
-  line([s * 26, -82], elbow, ink, 23)
-  line([s * 26, -82], elbow, color, 18)
-  line(
-    [mix(elbow[0], hx, 0.63), mix(elbow[1], hy, 0.63)],
-    [mix(elbow[0], hx, 0.76), mix(elbow[1], hy, 0.76)],
-    '#fff',
-    17,
-  )
-  if (hand && !swing) a += hand * Math.PI * 2
-  racket(hx, hy, a, flip, edge)
-  oval(hx, hy, 10, 10, skin, ink)
   c.restore()
 }
 function machine() {
@@ -310,6 +362,8 @@ function net() {
 let viewport,
   fx = [],
   swings = {},
+  poses = [],
+  leadIn = null,
   shake = 0
 function resize() {
   const w = innerWidth,
@@ -357,6 +411,8 @@ function sceneEvent(g, type, arg) {
   if (type === 'reset') {
     fx = []
     swings = {}
+    poses = []
+    leadIn = null
     shake = 0
   }
   if (type === 'shot') {
@@ -365,15 +421,16 @@ function sceneEvent(g, type, arg) {
     const xy = ballProjector(g)(arg.from.x, arg.from.z, arg.from.y)
     swings[front ? 1 : 0] = {
       start: g.time,
-      point: arg.from,
-      attack: b.offensive || (front && b.speed > 50),
+      ...strokeTarget(g, front, arg.from),
+      kind: strokeStyle(b),
       back: !!b.back,
     }
+    const delay = prepareStroke(g, front, swings[+front])
     if (b.chanceHit && g.d.motion) shake = g.time + 0.15
     if (!g.practice || !front)
       fx.push({ start: g.time, xy, big: b.chanceHit, hit: true, color: b.offensive ? '#ffb000' : '#caffff' })
-    tone(b.offensive ? 530 : 840, 0.09, 0.12, 180, 'triangle')
-    tone(1330, 0.045, 0.06, 680)
+    tone(b.offensive ? 530 : 840, 0.09, 0.12, 180, 'triangle', delay)
+    tone(1330, 0.045, 0.06, 680, 'sine', delay)
     if (b.chance) {
       tone(780, 0.12, 0.09, 1060, 'sine', 0.08)
       tone(1340, 0.23, 0.06, 1340, 'sine', 0.18)
@@ -395,52 +452,118 @@ function sceneEvent(g, type, arg) {
       tone(arg === 0 ? [523, 660, 784][i] : [390, 330, 261][i], 0.24, 0.064, undefined, 'sine', i * 0.09)
   }
 }
-function actor(g, front) {
+// The camera can pan or zoom during a rally. Only the instant of impact
+// needs a world-space target. Follow-through travels with the athlete.
+function actorFrame(g, front) {
   const x = front ? 640 + g.botX * 210 : 640 + g.x * laneWidth(g.z)
   const y = front ? (viewport.portrait ? 269 : 304 - 12 * (g.d.motion ? g.z : 2)) - g.botZ * 16 : footY(g.z)
   const sc = front ? (0.84 - g.botZ * 0.03) * (viewport.portrait ? 1.18 : 1) : playerScale(g.z)
   const { sx, sy } = courtCamera(g.z, g.d.motion)
-  const heightScale = (sc * sx) / sy
-  let sw = swings[front ? 1 : 0]
-  let t = sw ? (g.time - sw.start) / 0.38 : 10
-  let weight = 1 - t * t
-  let prep = 0
-  if (!front && g.phase === 'in' && t >= 1) {
-    const state = g.guide
-    const left = (state.at - g.f.t) * g.f.duration
-    if (!state.move && !state.late && left < 0.28 && (!state.only || state.key !== 'o')) {
-      const a = clamp(1 - left / 0.28, 0, 1)
-      t = 0
-      weight = a * a * (3 - 2 * a)
-      prep = g.queue ? clamp(left / 0.13, 0, 1) : 1
-      sw = { point: state.point, back: state.point.x < g.x, attack: g.f.ball.chance || g.f.ball.depth < 0.44 }
+  return { x, y, sc, heightScale: (sc * sx) / sy }
+}
+function strokeTarget(g, front, point) {
+  const { x, y, sc, heightScale } = actorFrame(g, front)
+  const [u, v] = ballProjector(g)(point.x, point.z, point.y)
+  const { sy, netY } = courtCamera(g.z, g.d.motion)
+  const hud = 341 + (viewport.h * 0.135 - netY) / sy
+  const minFeet = front ? Math.max(234, hud + heightScale * 182) : Math.min(550, 511 + 37 * heightScale)
+  return {
+    dx: ((u - x) / sc) * (front ? -1 : 1),
+    dy: (v - y) / heightScale,
+    advance: Math.max(0, (y - minFeet) / heightScale),
+  }
+}
+function strokeCue(g, front) {
+  const last = swings[+front]
+  if (last && g.time - last.start < 0.52) return { ...last, time: g.time - last.start }
+  if (front && g.phase === 'out') {
+    const f = g.f
+    return {
+      ...strokeTarget(g, true, position(f, 1)),
+      time: (f.t - 1) * f.duration,
+      kind: rivalStyle(g),
+      back: f.botBack,
     }
   }
-  let swing = null,
-    stepX = 0,
-    stepY = 0
-  if (t < 1) {
-    const { x: bx, z, y: by } = sw.point
-    const [u, v] = ballProjector(g)(bx, z, by)
-    const dx = (u - x) / sc,
-      dy = (v - y) / heightScale
-    const shoulder = front ? -26 : 26
-    // Close long reaches with a side step or jump instead of stretching the arm.
-    const reach = Math.hypot(dx - shoulder, dy + 82)
-    const step = weight * Math.max(0, 1 - 106 / Math.max(reach, 1))
-    stepX = (dx - shoulder) * step
-    stepY = (dy + 82) * step
-    swing = {
-      ...sw,
-      t,
-      weight,
-      air: Math.max(0, -stepY),
-      dx: dx - stepX + (sw.back ? -1 : 1) * 35 * prep,
-      dy: dy - stepY + (sw.attack ? 1 : -1) * 28 * prep,
+  if (!front && g.phase === 'in') {
+    const s = g.guide
+    if (s.move || s.late) return null
+    const incoming = g.f.ball
+    const key = s.key || (incoming.chance ? 'l' : incoming.depth < 0.44 ? 'i' : 'j')
+    return {
+      ...strokeTarget(g, false, s.point),
+      time: Math.min(0, (g.f.t - s.at) * g.f.duration),
+      kind: plannedStroke(key, g.zone, incoming.chance),
+      back: backhand(key, s.point.x < g.x),
+      waiting: !g.queue,
     }
   }
+  if ((g.phase === 'ready' || g.phase === 'toss') && g.server === +front && !g.tutorial) {
+    const point = servePoint(g, front)
+    return {
+      ...strokeTarget(g, front, point),
+      time: g.phase === 'toss' ? Math.max(-0.14, -g.timer) : -0.14,
+      kind: 'serve',
+      toss: g.phase === 'toss' ? 1 - g.timer / 0.62 : 0,
+    }
+  }
+  return null
+}
+// Input and scoring resolve immediately. Present a quick toss, or finish the
+// last step of a sudden change of side before starting the outgoing flight.
+function prepareStroke(g, front, stroke) {
+  const last = poses[+front]
+  if (!g.d.motion || !last || g.time - last.at > 0.09) return 0
+  if (stroke.kind === 'serve' && last.name === 'ready') {
+    leadIn = { elapsed: 0, duration: 0.24, front, stroke }
+  } else if (!front && last.receiving) {
+    const target = athletePose(g.time, false, g.footwork[0], { ...stroke, time: 0 })
+    const distance = Math.hypot(target.rootX - last.pose.rootX, target.rootY - last.pose.rootY)
+    if (distance < 54) return 0
+    const duration = Math.min(0.14, distance * 0.0008)
+    leadIn = { from: last.pose, target, elapsed: 0, duration, front }
+  } else return 0
+  return leadIn.duration / g.d.speed
+}
+function leadFrame(g, dt) {
+  if (!leadIn) return null
+  const { front, stroke, from, target, duration } = leadIn
+  leadIn.elapsed += dt
+  const k = leadIn.elapsed / duration
+  if (k >= 1) {
+    leadIn = null
+    return null
+  }
+  if (stroke) {
+    const cue = { ...stroke, time: Math.max(-0.14, (k - 1) * duration), toss: k }
+    return { front, pose: athletePose(g.time, front, g.footwork[+front], cue), toss: k }
+  }
+  return { front, pose: changeStance(from, target, k) }
+}
+function matchPose(g, front) {
+  const index = +front
+  const previous = poses[index]
+  const cue = strokeCue(g, front)
+  const receiving = g.phase === (front ? 'out' : 'in')
+  const name = receiving ? cue?.kind + '/' + !!cue?.back : g.phase
+  const pose = athletePose(g.time, front, g.footwork[index], cue)
+  let blend = previous?.blend
+  if (previous?.name !== name) {
+    blend = null
+    if (previous?.receiving && (receiving || g.phase === 'point')) {
+      const duration = clamp(-(cue?.time || 0), 0.11, 0.2)
+      blend = { start: previous.at, from: previous.pose, duration }
+    }
+  }
+  const phase = blend ? (g.time - blend.start) / blend.duration : 1
+  const shown = phase < 1 ? changeStance(blend.from, pose, phase) : pose
+  poses[index] = { at: g.time, name, receiving, pose: shown, blend: phase < 1 ? blend : null }
+  return shown
+}
+function actor(g, front, override) {
+  const { x, y, sc, heightScale } = actorFrame(g, front)
   c.save()
-  c.translate(x + stepX * sc, y + stepY * heightScale)
+  c.translate(x, y)
   c.scale(sc, heightScale)
   if (front && g.practice) machine()
   else
@@ -448,11 +571,10 @@ function actor(g, front) {
       g.time,
       front,
       g.ai,
-      front ? g.phase === 'out' : g.moving,
-      swing,
+      override || matchPose(g, front),
       !front && g.flip,
       front ? g.aiStamina < 26 || g.stunned : g.stamina < 25,
-      !front && g.time - g.lastFlip < 0.27 ? (g.time - g.lastFlip) / 0.27 : 0,
+      !front && g.time - g.lastFlip < 0.2 ? (g.time - g.lastFlip) / 0.2 : 1,
       front ? undefined : g.d.edge,
     )
   c.restore()
@@ -486,6 +608,7 @@ function ballProjector(g) {
   const margin = Math.max(22 * k, (ballRadius(2.7) + 12) * sx + 4 * k)
   const left = 640 + (margin - center) / sx,
     right = 640 + (w - margin - center) / sx
+  const top = 341 + ((portrait ? 0.16 : 0.135) * h + margin - netY) / sy
   const bottom = 341 + ((portrait ? 0.775 : 0.89) * h - margin - netY) / sy
   const soften = (t, hi, width) =>
     t <= hi - width ? t : hi - width + width * Math.tanh((t - hi + width) / width)
@@ -495,20 +618,23 @@ function ballProjector(g) {
     const [u, v] = surface(x, z, y)
     const lift = shadow ? 0 : ((ballRadius(z) + 1) * sx) / sy
     const px = -soften(-soften(u, right, rightWidth), -left, leftWidth)
-    return [px, soften(v - lift, bottom, 75)]
+    // Leave the far-side racket and the apex of lobs below the scoreboard.
+    // Ground positions and table bounces stay on the original projection.
+    const py = shadow ? v : -soften(lift - v, -top, clamp(surface(0, -1)[1] - top - 20, 1, 53))
+    return [px, soften(py, bottom, 75)]
   }
 }
-function drawBall(g, f) {
+function drawBall(g, f, toss) {
   const project = ballProjector(g)
   let x,
     y,
     z,
     col = '#ffe338'
   if (!f) {
-    const hold = g.server ? { x: g.botX - 0.22, z: -1.09, y: 0.54 } : servePoint(g)
+    const hold = servePoint(g, !!g.server)
     x = hold.x
     z = hold.z
-    y = hold.y + 0.046 * Math.sin(g.time * 5)
+    y = hold.y
     if (g.phase === 'toss') {
       const t = 1 - g.timer / 0.62
       y = hold.y + 4 * t * (1 - t) * 1.47
@@ -519,6 +645,7 @@ function drawBall(g, f) {
     col = b.chance ? '#ffac16' : b.spin > 800 ? '#ff6539' : b.spin < -800 ? '#5ffaff' : '#fff5a0'
     if (f.dir < 0 && g.d.trail) col = ['', '#ff6afb', '#6bff9d'][g.d.trail]
     ;({ x, y, z } = position(f, t))
+    if (toss != null) y += 4 * toss * (1 - toss) * 0.46
     if (!g.d.motion && g.drill !== 4) col = '#fff7ac'
     const len = b.offensive ? 17 : 10
     for (let i = len; i > 0; i--) {
@@ -645,7 +772,7 @@ function drawGuide(g, s, layout) {
   oval(x(g.f.t), 14.5, 6, 6, s.late ? '#ff704e' : '#fff', ink, 1.8)
   c.restore()
 }
-function renderGame(g) {
+function renderGame(g, lead) {
   const { w, h, dpr, portrait } = viewport
   c.setTransform(dpr, 0, 0, dpr, 0, 0)
   const bgWidth = Math.max(w, h * 1.778)
@@ -669,12 +796,12 @@ function renderGame(g) {
   c.save()
   const { sx, sy, netY, half, spacing } = courtCamera(g.z, g.d.motion)
   const origin = w / 2 + g.x * (spacing - half)
-  const guide = g.phase === 'in' ? g.guide : null
+  const guide = !lead && g.phase === 'in' ? g.guide : null
   const layout = guide && guideLayout(g, guide)
   c.translate(origin, netY)
   c.scale(sx, sy)
   c.translate(-640, -341)
-  if (g.time < shake) {
+  if (!lead && g.time < shake) {
     const elapsed = g.time - shake + 0.15
     const strength = 5 * (1 - elapsed / 0.15)
     c.translate(Math.sin(elapsed * 267) * strength, Math.sin(elapsed * 233) * strength)
@@ -719,8 +846,7 @@ function renderGame(g) {
       line([x, y - 9], [x, y + 9], '#fffbe1cc', 3)
     }
   }
-  oval(640 + g.x * laneWidth(g.z), footY(g.z), 81 * playerScale(g.z), 15, '#fff4a05e', '#fffcaf', 3)
-  actor(g, true)
+  actor(g, true, lead?.front && lead.pose)
   table()
   if (g.phase === 'in' && g.feedback && g.feedbackEnd > g.time && !g.practice) {
     const sign = g.botX < 0 ? 1 : -1
@@ -734,11 +860,13 @@ function renderGame(g) {
     targetRing(g.aim * 0.78, -0.8, 32, '#fff799', g.time)
   net()
   const f = g.f
-  if (f && g.phase === 'in' && f.t < f.bounce + 0.09) targetRing(f.land.x, f.land.z, 30, '#9cffff', g.time)
-  actor(g, false)
+  if (!lead && f && g.phase === 'in' && f.t < f.bounce + 0.09)
+    targetRing(f.land.x, f.land.z, 30, '#9cffff', g.time)
+  actor(g, false, lead && !lead.front && lead.pose)
   if (guide) drawGuide(g, guide, layout)
   fx = fx.filter((e) => g.time - e.start < 0.34)
   for (const e of fx) {
+    if (lead && e.hit) continue
     const t = (g.time - e.start) / 0.34
     c.save()
     c.translate(...e.xy)
@@ -767,7 +895,7 @@ function renderGame(g) {
   if (g.phase === 'fault') {
     const netBall = f.ball.fault === 'net'
     if (f.t >= (netBall ? netImpact : 0.8)) label(netBall ? '对手下网' : '对手出界', 640, 386, 24, '#ffdf40')
-  } else if (g.phase === 'out') {
+  } else if (!lead && g.phase === 'out') {
     label(
       (f.ball.twiddle ? '倒板 · ' : '') + f.ball.label,
       640,
@@ -783,6 +911,6 @@ function renderGame(g) {
     label(g.twiddled ? '已倒板' : 'F 倒板', 640, 230, 26, '#ffe94a')
   }
   // Stroke names and impact effects should never hide the ball in flight.
-  if (g.phase !== 'point' && g.phase !== 'over') drawBall(g, f)
+  if (g.phase !== 'point' && g.phase !== 'over') drawBall(g, f, lead?.toss)
   c.restore()
 }

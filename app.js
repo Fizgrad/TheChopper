@@ -122,7 +122,7 @@ function show(id, replace = false) {
     c.scale(2.14, 2.14)
     c.lineJoin = 'round'
     c.lineCap = 'round'
-    player(2, true, +portrait.dataset.rival, false, null, false, false, 0, false)
+    player(2, true, +portrait.dataset.rival, athletePose(2, true), false, false, 1, false)
     c = saveCtx
   }
 }
@@ -282,7 +282,12 @@ const pages = {
       `<h3>11 分制 · 净胜两分</h3><p>每两分交换发球，10 平后每分交换。削球内战一局有效相持达 90 秒且双方总分不足 18 分时，从下一分开始轮换发球。接发方完成 13 次回击即得分。</p>
  <h3>从校园到世界</h3><p>训练每组 8 球，完成 5 球达标。训练和比赛都赚经验，升级可自由加点。闯过五站赛事赢得签名装备，解锁更多海绵厚度和赞助。</p><p>存档在本机当前浏览器中。试拍室数据为游戏模拟值，正转速表示上旋，负值表示下旋。</p>`,
     ][page] +
-    (!game ? row(block('跟练削中反攻', 'tutorial', true)) : ''),
+    row(
+      !game ? block('跟练削中反攻', 'tutorial', true) : '',
+      location.protocol !== 'file:'
+        ? '<a class="block replay" href="docs/strokes.html" target="_blank" rel="noopener">动作慢放 ↗</a>'
+        : '',
+    ),
   pause: () =>
     `${row(block('继续对局', 'resume', true), block('操作指南', 'help'))}${row(block('设置', 'settings'), game.practice ? block('调整球拍', 'shop') : '', block('退出对局', 'confirm'))}`,
   confirm: () =>
@@ -515,9 +520,7 @@ function start(cfg) {
   lastHUD = lastControls = ''
   game = new Match(cfg, data, (type, arg) => {
     if (type === 'reset') {
-      fx = []
-      swings = {}
-      shake = 0
+      sceneEvent(null, 'reset')
       more = cfg.drill === 3
       return
     }
@@ -538,12 +541,13 @@ function loop(t) {
   if (!game || paused) return
   let dt = clamp((t - lastTime) / 1000, 0, 0.08) * data.speed
   lastTime = t
-  while (dt > 0 && !paused) {
+  const presenting = !!leadIn
+  while (dt > 0 && !paused && !leadIn) {
     const step = Math.min(dt, 1 / 100)
     game.run(step)
     dt -= step
   }
-  renderGame(game)
+  renderGame(game, leadFrame(game, presenting ? dt : 0))
   ui(game)
   if (!paused) raf = requestAnimationFrame(loop)
 }

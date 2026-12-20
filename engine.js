@@ -41,6 +41,11 @@ function rubber(kit, flip, back) {
   const thick = kit[face + 2]
   return { name, control, power, type, thick, face }
 }
+// The renderer uses the same grip as the stroke calculation, including forced
+// backhand flicks and forehand pivots on a ball to the player's left.
+function backhand(key, left, serving = false) {
+  return !serving && (['i', 'b', 'y', 'm', 'n'].includes(key) || (left && !['l', 'v', 'p'].includes(key)))
+}
 function strike({ key, zone, back, kit, flip, incoming, skill, quality, aim, serving }) {
   const r = rubber(kit, flip, back),
     blade = kit[0],
@@ -187,7 +192,8 @@ function aiFeed(name) {
   return makeShot(name, ...feedspec[name], { chance: name === '机会球', body: name === '追身' })
 }
 // A serve bounces on both halves. Other shots have one bounce and a spin-dependent rebound.
-function servePoint(g) {
+function servePoint(g, front = false) {
+  if (front) return { x: g.botX - 0.22, y: 0.52, z: -1.13 }
   const hand = g.x > 0.94 ? -0.24 : 0.24
   return { x: g.x + hand, y: 0.22, z: 1.33 + 0.48 * g.z }
 }
@@ -385,6 +391,10 @@ class Match {
     this.balance = 100
     this.botZ = 1
     this.botX = 0.2
+    this.footwork = [
+      { stride: 0, lateral: 0, forward: 0 },
+      { stride: 0, lateral: 0, forward: 0 },
+    ]
     this.x = -0.28
     this.z = this.drill === 1 || this.server === 0 ? 0 : 1
     this.aim = 0
@@ -564,6 +574,7 @@ class Match {
     const x = clamp(this.x + dx, -courtLimit, courtLimit),
       z = clamp(this.z + diff, 0, 2)
     const travel = distance(x, this.x) + distance(z, this.z) * 0.72
+    this.step(0, x - this.x, this.z - z, dt)
     this.x = x
     this.z = z
     this.moving = travel > 0.002
@@ -573,18 +584,31 @@ class Match {
       0,
       100,
     )
+    const oldX = this.botX,
+      oldZ = this.botZ
     if (this.phase === 'out') {
-      const step = dt * (1.65 + this.diff * 0.29)
-      this.botX += clamp(clamp(this.f.to.x + 0.16, -1.15, 1.15) - this.botX, -step, step)
+      const step = dt * this.f.botSpeed
+      this.botX += clamp(this.f.botGoal - this.botX, -step, step)
       this.botZ += clamp((this.f.ball.depth < 0.44 ? 0 : 1) - this.botZ, -3 * dt, 3 * dt)
     }
+    this.step(1, oldX - this.botX, oldZ - this.botZ, dt)
+  }
+  // Animate actual travel in each athlete's own frame. Decelerate into a
+  // planted stance when the feet stop, independently of the ball's clock.
+  step(index, lateral, forward, dt) {
+    if (dt <= 0) return
+    const feet = this.footwork[index]
+    feet.stride += Math.hypot(lateral, forward) * 8.5
+    const t = 1 - Math.exp(-dt * 19)
+    feet.lateral = mix(feet.lateral, clamp(lateral / (dt * 2.4), -1, 1), t)
+    feet.forward = mix(feet.forward, clamp(forward / (dt * 3), -1, 1), t)
   }
   launch(dir, ball, x) {
-    const from = this.f
-      ? position(this.f, this.f.t)
-      : dir > 0
-        ? { x: this.botX - 0.22, y: 0.52, z: -1.13 }
-        : servePoint(this)
+    if (dir > 0) {
+      ball.back = this.f?.botBack ?? false
+      ball.overhead = this.f?.ball.key === 'o' && ball.speed > 50
+    }
+    const from = this.f ? position(this.f, this.f.t) : servePoint(this, dir > 0)
     const short = ball.depth < 0.44
     const land = { x: clamp(x, -0.95, 0.95), y: 0, z: dir * ball.depth }
     // Wide cross-court loops keep travelling sideways after the bounce.
@@ -612,6 +636,18 @@ class Match {
       bounce: short ? 0.56 : 0.62,
       firstBounce: ball.serving ? Math.max(0.28, (Math.abs(from.z) - 0.82) / Math.abs(from.z - land.z)) : 0,
     }
+    if (dir < 0) {
+      // Decide on the receiving side before the bounce. A right-handed rival
+      // faces the camera. The pivot specialist steps around the backhand.
+      const contact = position(this.f, 1)
+      const back = this.ai !== 3 && ball.key !== 'o' && contact.x > this.botX * 0.32 + 0.035
+      this.f.botBack = back
+      this.f.botGoal = clamp(contact.x * (short ? 0.95 : 0.84) + (back ? -0.31 : 0.33), -1.26, 1.26)
+      this.f.botSpeed = Math.max(
+        1.65 + this.diff * 0.29,
+        distance(this.f.botGoal, this.botX) / (this.f.duration * 0.83),
+      )
+    }
     this.phase = ball.fault ? 'fault' : dir > 0 ? 'in' : 'out'
     if (!ball.serving) this.placed = false
     this.queue = null
@@ -623,9 +659,7 @@ class Match {
   hit(key, quality, serving) {
     const inc = this.f?.ball,
       kit = this.d.kit
-    const back =
-      ['i', 'b', 'y', 'm', 'n'].includes(key) ||
-      (!serving && !['l', 'v', 'p'].includes(key) && this.contactX < this.x)
+    const back = backhand(key, !serving && this.contactX < this.x, serving)
     const b = strike({
       key,
       zone: this.zone,

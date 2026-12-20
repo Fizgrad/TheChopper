@@ -583,6 +583,15 @@ small {
 .row > .block {
   flex: 1;
 }
+.block.replay {
+  text-align: center;
+  color: var(--ink);
+  font-weight: 900;
+  text-decoration: none;
+}
+.block.replay:hover {
+  background: #fff3ac;
+}
 .seg {
   gap: 0.24rem;
   border-radius: 0.87rem;
@@ -1862,6 +1871,11 @@ function rubber(kit, flip, back) {
   const thick = kit[face + 2]
   return { name, control, power, type, thick, face }
 }
+// The renderer uses the same grip as the stroke calculation, including forced
+// backhand flicks and forehand pivots on a ball to the player's left.
+function backhand(key, left, serving = false) {
+  return !serving && (['i', 'b', 'y', 'm', 'n'].includes(key) || (left && !['l', 'v', 'p'].includes(key)))
+}
 function strike({ key, zone, back, kit, flip, incoming, skill, quality, aim, serving }) {
   const r = rubber(kit, flip, back),
     blade = kit[0],
@@ -2008,7 +2022,8 @@ function aiFeed(name) {
   return makeShot(name, ...feedspec[name], { chance: name === '机会球', body: name === '追身' })
 }
 // A serve bounces on both halves. Other shots have one bounce and a spin-dependent rebound.
-function servePoint(g) {
+function servePoint(g, front = false) {
+  if (front) return { x: g.botX - 0.22, y: 0.52, z: -1.13 }
   const hand = g.x > 0.94 ? -0.24 : 0.24
   return { x: g.x + hand, y: 0.22, z: 1.33 + 0.48 * g.z }
 }
@@ -2206,6 +2221,10 @@ class Match {
     this.balance = 100
     this.botZ = 1
     this.botX = 0.2
+    this.footwork = [
+      { stride: 0, lateral: 0, forward: 0 },
+      { stride: 0, lateral: 0, forward: 0 },
+    ]
     this.x = -0.28
     this.z = this.drill === 1 || this.server === 0 ? 0 : 1
     this.aim = 0
@@ -2385,6 +2404,7 @@ class Match {
     const x = clamp(this.x + dx, -courtLimit, courtLimit),
       z = clamp(this.z + diff, 0, 2)
     const travel = distance(x, this.x) + distance(z, this.z) * 0.72
+    this.step(0, x - this.x, this.z - z, dt)
     this.x = x
     this.z = z
     this.moving = travel > 0.002
@@ -2394,18 +2414,31 @@ class Match {
       0,
       100,
     )
+    const oldX = this.botX,
+      oldZ = this.botZ
     if (this.phase === 'out') {
-      const step = dt * (1.65 + this.diff * 0.29)
-      this.botX += clamp(clamp(this.f.to.x + 0.16, -1.15, 1.15) - this.botX, -step, step)
+      const step = dt * this.f.botSpeed
+      this.botX += clamp(this.f.botGoal - this.botX, -step, step)
       this.botZ += clamp((this.f.ball.depth < 0.44 ? 0 : 1) - this.botZ, -3 * dt, 3 * dt)
     }
+    this.step(1, oldX - this.botX, oldZ - this.botZ, dt)
+  }
+  // Animate actual travel in each athlete's own frame. Decelerate into a
+  // planted stance when the feet stop, independently of the ball's clock.
+  step(index, lateral, forward, dt) {
+    if (dt <= 0) return
+    const feet = this.footwork[index]
+    feet.stride += Math.hypot(lateral, forward) * 8.5
+    const t = 1 - Math.exp(-dt * 19)
+    feet.lateral = mix(feet.lateral, clamp(lateral / (dt * 2.4), -1, 1), t)
+    feet.forward = mix(feet.forward, clamp(forward / (dt * 3), -1, 1), t)
   }
   launch(dir, ball, x) {
-    const from = this.f
-      ? position(this.f, this.f.t)
-      : dir > 0
-        ? { x: this.botX - 0.22, y: 0.52, z: -1.13 }
-        : servePoint(this)
+    if (dir > 0) {
+      ball.back = this.f?.botBack ?? false
+      ball.overhead = this.f?.ball.key === 'o' && ball.speed > 50
+    }
+    const from = this.f ? position(this.f, this.f.t) : servePoint(this, dir > 0)
     const short = ball.depth < 0.44
     const land = { x: clamp(x, -0.95, 0.95), y: 0, z: dir * ball.depth }
     // Wide cross-court loops keep travelling sideways after the bounce.
@@ -2433,6 +2466,18 @@ class Match {
       bounce: short ? 0.56 : 0.62,
       firstBounce: ball.serving ? Math.max(0.28, (Math.abs(from.z) - 0.82) / Math.abs(from.z - land.z)) : 0,
     }
+    if (dir < 0) {
+      // Decide on the receiving side before the bounce. A right-handed rival
+      // faces the camera. The pivot specialist steps around the backhand.
+      const contact = position(this.f, 1)
+      const back = this.ai !== 3 && ball.key !== 'o' && contact.x > this.botX * 0.32 + 0.035
+      this.f.botBack = back
+      this.f.botGoal = clamp(contact.x * (short ? 0.95 : 0.84) + (back ? -0.31 : 0.33), -1.26, 1.26)
+      this.f.botSpeed = Math.max(
+        1.65 + this.diff * 0.29,
+        distance(this.f.botGoal, this.botX) / (this.f.duration * 0.83),
+      )
+    }
     this.phase = ball.fault ? 'fault' : dir > 0 ? 'in' : 'out'
     if (!ball.serving) this.placed = false
     this.queue = null
@@ -2444,9 +2489,7 @@ class Match {
   hit(key, quality, serving) {
     const inc = this.f?.ball,
       kit = this.d.kit
-    const back =
-      ['i', 'b', 'y', 'm', 'n'].includes(key) ||
-      (!serving && !['l', 'v', 'p'].includes(key) && this.contactX < this.x)
+    const back = backhand(key, !serving && this.contactX < this.x, serving)
     const b = strike({
       key,
       zone: this.zone,
@@ -2759,6 +2802,256 @@ class Match {
 </script>
 <script>
 'use strict'
+// All poses are in the athlete's frame, +x to the right hand, +y down.
+// Only the camera mirrors the opponent. A backhand never changes arms.
+const easePose = (n) => {
+  const t = clamp(n, 0, 1)
+  return t * t * (3 - 2 * t)
+}
+function strokeStyle(ball) {
+  if (ball.serving) return 'serve'
+  if (ball.key === 'o') return 'lob'
+  if (ball.key === 'h') return 'side'
+  if (ball.key === 'b') return 'drive'
+  if (ball.key === 'i' || ball.key === 'm') return 'flick'
+  if (['u', 'n', 'y'].includes(ball.key) || ['短球', '劈长', '侧下'].includes(ball.label)) return 'touch'
+  if (ball.chance) return 'block'
+  if (ball.chanceHit || ball.overhead) return 'smash'
+  if (ball.key === 'p' || ball.label === '高吊') return 'loop'
+  if (ball.label === '平击') return 'punch'
+  if (ball.offensive || ball.speed > 50 || ball.label === '侧上') return 'drive'
+  return ball.zone === 0 ? 'quick' : 'chop'
+}
+function plannedStroke(key, zone, chance = false) {
+  const offensive = attackKeys.includes(key)
+  return strokeStyle({ key, zone, offensive, chanceHit: offensive && chance })
+}
+function rivalStyle(g) {
+  if (g.f.ball.key === 'o') return 'smash'
+  if (g.ai === 5) return 'chop'
+  if (g.ai === 2) return 'punch'
+  if (g.ai === 1) return Math.floor(g.rally / 2) % 2 ? 'touch' : 'loop'
+  if (g.ai === 4 && Math.floor(g.rally / 2) !== 1) return 'touch'
+  return 'drive'
+}
+// The bat's center and handle angle at load, contact and finish. Offsets are
+// relative to the impact point so a low ball produces a lower stroke too.
+// Times (seconds) allow small, quick wrist actions and longer full swings.
+function batPath(kind, back) {
+  switch (kind) {
+    case 'chop':
+      return back
+        ? { load: [-15, -45, 0.63], hit: 1.14, finish: [-21, 59, 2.01], time: 0.19 }
+        : { load: [1, -44, 0.58], hit: 1.08, finish: [-32, 59, 2.06], time: 0.2 }
+    case 'side':
+      return { load: [-14, -36, 0.54], hit: 1.21, finish: [-52, 55, 2.28], time: 0.2 }
+    case 'quick':
+      return { load: [-8, -26, 0.73], hit: 1.2, finish: [-14, 39, 1.89], time: 0.125 }
+    case 'touch':
+      return { load: [-13, -12, 1.02], hit: 1.34, finish: [-8, 21, 1.74], time: 0.12 }
+    case 'flick':
+      return { load: [-20, 26, 1.86], hit: 1.09, finish: [-15, -34, 0.62], time: 0.115 }
+    case 'punch':
+      return { load: [back ? -17 : 5, 23, 1.55], hit: 1.06, finish: [-25, -16, 0.47], time: 0.12 }
+    case 'lob':
+      return { load: [0, 39, 1.83], hit: 1.38, finish: [-9, -46, 0.42], time: 0.22 }
+    case 'loop':
+      return { load: [back ? -17 : 6, 46, 2.15], hit: 1.26, finish: [-36, -54, 0.44], time: 0.22 }
+    case 'smash':
+      return { load: [13, -22, 0.44], hit: 0.97, finish: [-82, 78, 1.9], time: 0.17 }
+    case 'drive':
+      return back
+        ? { load: [-25, 27, 1.9], hit: 1.1, finish: [-15, -32, 0.68], time: 0.14 }
+        : { load: [11, 40, 1.84], hit: 1.24, finish: [-41, -46, 0.29], time: 0.17 }
+    case 'serve':
+      return { load: [51, 47, 1.56], hit: 1.18, finish: [-54, 24, 1.92], time: 0.15 }
+    default:
+      return { load: [-7, 6, 1.26], hit: 1.07, finish: [-8, -12, 0.8], time: 0.135 }
+  }
+}
+// Find an elbow on the bent, lower side of the shoulder-to-wrist line.
+// The available length foreshortens as the upper arm comes toward the table.
+function playingElbow(shoulder, wrist, cross) {
+  const x = wrist[0] - shoulder[0],
+    y = wrist[1] - shoulder[1]
+  const length = Math.hypot(x, y)
+  const bend = Math.sqrt(Math.max(0, 42 ** 2 - (length * 0.5) ** 2))
+  const dx = (1 - cross) * 0.46 + cross * 0.18 - y / 178
+  const dy = 0.72 - Math.abs(y) / 165
+  return [shoulder[0] + x * 0.47 + dx * bend, shoulder[1] + y * 0.47 + dy * bend]
+}
+function athletePose(t, front, feet, stroke) {
+  const { stride = 0, lateral = 0, forward = 0 } = feet || {}
+  const { kind = 'chop', back = false, time = -1, dx = 0, dy = 0, waiting = false } = stroke || {}
+  const path = batPath(kind, back)
+  const side = back ? -1 : 1
+  const cut = ['chop', 'side', 'quick'].includes(kind)
+  const compact = ['quick', 'flick', 'touch', 'punch', 'block'].includes(kind)
+  const smash = kind === 'smash'
+  const serve = kind === 'serve'
+  const loadTime = compact ? 0.35 : 0.46
+  const drawTime = compact ? 0.095 : 0.14
+  const release = path.time
+  const recover = easePose((time - release * 0.8) / (compact ? 0.23 : 0.32))
+  const set = easePose((time + loadTime) / (loadTime - drawTime)) * (1 - recover)
+  const turnIn = easePose((time + drawTime * 1.35) / (drawTime * 1.35 + release * 0.78))
+  const swing = clamp(1 + time / drawTime, 0, 1) * (waiting ? 0.67 : 1)
+  const follow = clamp(time / release, 0, 1)
+  const cross = back ? set : 0
+  const travel = Math.min(1, Math.hypot(lateral, forward)) * (serve && stroke.toss === 0 ? 1 : 1 - set)
+  const step = Math.sin(stride) * travel
+  const bob = 1.7 * Math.sin(t * 5) * (1 - set) - Math.abs(step) * 4
+
+  // Place the feet first. Step around a forced forehand or into the court
+  // for a short ball instead of pulling a hand through the body or stretching it.
+  const high = smash ? -133 : front ? -103 : -93
+  const advance = stroke?.advance ?? Infinity
+  const ty = Math.max(front ? -134 : -169, Math.min(clamp(dy, high, -80), dy + advance))
+  const stretch = Math.max(0, high - ty)
+  const tx = serve
+    ? 79
+    : side * (clamp(side * dx, back ? 102 : 99, back ? 104 : 108) - Math.min(stretch * 0.2, 11))
+  const rootX = (dx - tx) * set
+  const rootY = (dy - ty) * set
+  const reach = clamp((Math.abs(rootX) + Math.abs(rootY) * 0.4) / 135, 0, 1)
+  const drive = (compact ? 0.55 : 1) * set
+  const load = drive * (1 - turnIn)
+  const finish = drive * turnIn
+  const lunge = front ? 0 : clamp(stretch - 24, 0, 29) * set
+  const jump = Math.max(0, -rootY - advance)
+  const sit = (cut ? 8 : 4) * finish + 7 * load + 2 * reach - lunge * 0.62
+  const transfer = side * (load * 10 - finish * (back ? 5 : 11))
+  const hip = [transfer + lateral * (1 - set) * 6, -52 + sit + bob]
+  const split = 33 + set * 8 + reach * 8 + Math.abs(step) * 5
+  const lead = (back || kind === 'flick' || kind === 'touch' ? 1 : -1) * set
+  const takingStep = clamp(Math.hypot(dx - tx, dy - ty) / 105, 0, 1)
+  const shoes = [-1, 1].map((s) => {
+    const plant = (front ? 1 : -1) * s * lead
+    const leading = Math.abs(dx - tx) > 45 ? Math.sign(dx - tx) : back ? 1 : -1
+    const phase = clamp(set * 2 - (s === leading ? 0 : 1), 0, 1)
+    const strideLift = Math.max(0, step * s) * 10 + takingStep * Math.sin(phase * Math.PI) * 11
+    return [s * split + lateral * step * s * 10, plant * (6 + reach * 6) - strideLift]
+  })
+
+  // Hips lead the shoulders. For a backhand the hitting shoulder stays
+  // forward and the free arm opens out behind the left side for balance.
+  const turn = back ? -set * (1 - turnIn * 0.28) : load - finish * (cut ? 0.31 : 0.87)
+  const lean = side * (compact || serve ? 9 : 13) * set + lateral * (1 - set) * 8 - transfer * 0.36
+  const chest = [hip[0] + lean, hip[1] - 31 + set * 2 - lunge * 0.38]
+  const slope = -side * (cut ? 5 : -4) * (load - finish) + lateral * (1 - set) * 3
+  const half = 26 - 12 * Math.abs(turn) - 7 * cross
+  const shoulder = [
+    chest[0] + half - cross * Math.min(8, stretch * 0.16),
+    chest[1] + slope - cross * (front ? -2 : 6),
+  ]
+  const freeShoulder = [chest[0] - half, chest[1] - slope]
+  let freeElbow = [chest[0] - 49 - set * 11, chest[1] + 19 - load * 14]
+  let freeHand = [chest[0] - 58 - load * 11 + finish * 14, chest[1] - 4 - load * 22 + Math.abs(step) * 5]
+  if (back) {
+    // Drop the free hand below the racket, then tuck it in as the
+    // forearm cuts through. Keep the two hands apart on the way back.
+    const tuck = cut || kind === 'touch' ? easePose(time / (release * 0.72)) : 0
+    freeElbow[0] = mix(freeElbow[0], chest[0] - 36 + tuck * 15, cross)
+    freeElbow[1] = mix(freeElbow[1], chest[1] + 24, cross)
+    freeHand[0] = mix(freeHand[0], chest[0] - 55 + tuck * 44, cross)
+    freeHand[1] = mix(freeHand[1], chest[1] + 26 + load * 6 - tuck * 30, cross)
+  }
+  const toss = stroke?.toss ?? 1
+  const palm = serve ? 1 - easePose((toss - 0.2) / 0.49) : 0
+  if (palm) {
+    const lift = Math.sin(toss * Math.PI) * 18
+    freeHand = [mix(freeHand[0], tx, palm), mix(freeHand[1], ty + (front ? 19 : 22) - lift, palm)]
+    freeElbow = [mix(freeElbow[0], tx * 0.52, palm), mix(freeElbow[1], chest[1] + 20 - lift, palm)]
+  }
+
+  // Racket tip follows the wrist, staying on the table side throughout.
+  // Work backward from its center so it hits the engine's projected ball
+  // exactly at time zero, even for an early input, pivot or extreme save.
+  // Cubic interpolation with matching velocity through contact.
+  const through = (i, center) => {
+    const start = path.load[i],
+      end = path.finish[i]
+    const speed = ((end - start) * 1.6) / (drawTime + release)
+    if (time < 0 || waiting)
+      return mix(start, center, easePose(swing)) - speed * drawTime * swing ** 2 * (1 - swing)
+    return mix(center, end, easePose(follow)) + speed * release * follow * (1 - follow) ** 2
+  }
+  const angle = mix(0.67, side * through(2, path.hit), set)
+  const batX = mix(65, tx + side * through(0, 0), set)
+  const batY = mix(-101 + bob, ty + through(1, 0), set)
+  const pass = easePose(1 - Math.abs(batX) / 70) * cross
+  const wrist = [batX - 32 * Math.sin(angle), mix(batY + 32 * Math.cos(angle), chest[1] + 12, pass)]
+  // Keep the backswing and finish inside the same reach as the contact pose.
+  const length = Math.hypot(wrist[0] - shoulder[0], wrist[1] - shoulder[1])
+  if (length > 86) {
+    wrist[0] = mix(shoulder[0], wrist[0], 86 / length)
+    wrist[1] = mix(shoulder[1], wrist[1], 86 / length)
+  }
+  const elbow = playingElbow(shoulder, wrist, cross)
+  const tilt = slope * 0.011 + side * set * 0.065 + Math.sin(t * 4) * 0.018 * (1 - set)
+  const head = [chest[0] - lean * 0.67, chest[1] - 43 + set]
+  return {
+    rootX,
+    rootY,
+    hip,
+    shoes,
+    turn,
+    chest,
+    slope,
+    head,
+    tilt,
+    gaze: side * set,
+    shoulder,
+    elbow,
+    wrist,
+    freeShoulder,
+    freeElbow,
+    freeHand,
+    angle,
+    cross,
+    set,
+    palm,
+    jump,
+  }
+}
+
+// Blend a change of intention (for instance a late forehand pivot) from the
+// actual previous pose. The feet unweight in sequence instead of sliding together.
+function changeStance(from, to, phase) {
+  const k = easePose(phase)
+  const pair = (a, b) => [mix(a[0], b[0], k), mix(a[1], b[1], k)]
+  const pose = { ...to }
+  for (const key of [
+    'rootX',
+    'rootY',
+    'turn',
+    'slope',
+    'tilt',
+    'gaze',
+    'angle',
+    'cross',
+    'set',
+    'palm',
+    'jump',
+  ])
+    pose[key] = mix(from[key], to[key], k)
+  for (const key of ['hip', 'chest', 'head', 'shoulder', 'wrist', 'freeShoulder', 'freeElbow', 'freeHand'])
+    pose[key] = pair(from[key], to[key])
+  const lunge = clamp((to.rootX - from.rootX) / 95, -1, 1)
+  pose.shoes = to.shoes.map((shoe, i) => {
+    const [x, y] = pair(from.shoes[i], shoe)
+    const foot = i ? 1 : -1
+    const half = lunge * foot > 0 ? 0 : 1
+    const up = Math.sin(Math.PI * clamp(phase * 2 - half, 0, 1))
+    return [x + foot * Math.sin(Math.PI * k) * 10 * Math.abs(lunge), y - 13 * up * Math.abs(lunge)]
+  })
+  pose.elbow = playingElbow(pose.shoulder, pose.wrist, pose.cross)
+  return pose
+}
+
+</script>
+<script>
+'use strict'
 let c
 const canvas = document.querySelector('#court')
 c = canvas.getContext('2d')
@@ -2831,12 +3124,13 @@ function grad(y, y2, ...colors) {
   colors.forEach((s, i) => g.addColorStop(i / (colors.length - 1), s))
   return g
 }
-function racket(x, y, angle, flip, edge) {
+function racket(x, y, angle, flip, edge, face = 1) {
   c.save()
   c.translate(x, y)
   c.rotate(angle)
   rect(-5, -18, 10, 30, 3, '#ffc367', ink, 2.5)
   rect(-4, -14, 3, 24, 1, '#c47639')
+  c.scale(face, 1)
   oval(0, -32, 19, 22, '#ffcc78', ink, 3)
   oval(
     -1,
@@ -2853,53 +3147,119 @@ function racket(x, y, angle, flip, edge) {
   path('M-15 -36Q-12 -53 3 -50Q-10 -45 -15 -36', '#ffffff73', null)
   c.restore()
 }
-function player(t, front, id, move, swing, flip, exhaust, hand, edge) {
-  const color = front ? rivals[id][3] : '#ed3240',
-    hair = front ? rivals[id][4] : '#19233e'
-  const step = move ? Math.sin(t * 22) : 0
-  const bob = 2 * Math.sin(t * 5) + Math.abs(step) * 3
-  const skin = '#ffcd9e',
-    shadow = '#ef9268'
-  const swingAmt = swing ? Math.sin(swing.t * Math.PI) : 0
-  const lift = bob + swingAmt * 5
-  const lean = step * 0.055 + (swing?.back ? 1 : -1) * swingAmt * 0.14
-  c.save()
-  oval(0, swing?.air || 0, 68, 12, '#64364c42')
+const skin = '#ffcd9e'
+function drawLegs(p, color) {
+  const [hx, hy] = p.hip
   for (const s of [-1, 1]) {
+    const [fx, fy] = p.shoes[s > 0 ? 1 : 0]
+    const thigh = [hx + s * 17, hy + 5]
+    const knee = [mix(thigh[0], fx, 0.78) + s * clamp((hy + 57) * 0.53, -1, 10), mix(hy, fy, 0.46)]
+    const ankle = [fx, fy - 11]
+    for (const [tint, w] of [
+      [ink, 21],
+      [skin, 16],
+    ]) {
+      line(thigh, knee, tint, w)
+      line(knee, ankle, tint, w)
+    }
+    line(knee, ankle, '#fff', 16)
+    line(knee, [mix(knee[0], fx, 0.25), mix(knee[1], fy - 11, 0.25)], color, 16)
+    line(thigh, [mix(thigh[0], knee[0], 0.49), hy + 9], ink, 31)
+    line(thigh, [mix(thigh[0], knee[0], 0.49), hy + 9], '#1d3259', 26)
+    line([hx + s * 25, hy], [mix(thigh[0], knee[0], 0.45) + 8 * s, hy + 12], '#fff', 3)
     c.save()
+    c.translate(fx, fy)
     c.scale(s, 1)
-    c.translate(step * s * 8, -Math.max(0, step * s) * 10)
-    path('M10 -50L16 -20L33 -12L37 -41Z', skin)
-    path('M16 -30L33 -27L35 -11L18 -16Z', 'white')
-    line([18, -26], [32, -23], color, 3)
-    path('M14 -13Q14 -20 22 -18L32 -21Q39 -14 47 -13Q53 -11 50 -3Q43 2 16 -3Z', '#f6fbff')
-    path('M16 -7Q30 -3 49 -8L49 -3Q34 1 16 -3Z', color, ink, 1.7)
-    path('M23 -14L33 -9L41 -13L33 -12Z', color, null)
+    c.rotate(clamp((hx * s - 5) * -0.011, -0.1, 0.24))
+    path('M-12 -4L-12 -13Q-9 -18 0 -15L6 -17Q8 -12 19 -10Q25 -9 24 -3Q14 2 -12 -1Z', '#f6fbff')
+    path('M-11 -6Q1 -3 24 -6L24 -2Q6 2 -11 -1Z', color, ink, 1.7)
+    path('M-6 -13L4 -8L15 -11L5 -11L1 -14Z', color, null)
     c.restore()
   }
-  c.translate(0, lift)
-  path('M-26 -65L27 -65L39 -35L8 -32L0 -41L-8 -32L-39 -35Z', '#1d3259')
-  line([-29, -54], [-34, -38], '#fff', 3)
-  line([29, -54], [34, -38], '#fff', 3)
-  c.rotate(lean)
-  for (let s of [-1, 1]) {
-    if ((front ? -1 : 1) === s) continue
-    c.save()
-    c.scale(s, 1)
-    path('M26 -84L50 -63L62 -71L70 -58Q48 -35 23 -62Z', skin)
-    oval(64, -65, 10, 11, skin, ink)
-    path('M23 -91L46 -76L35 -57L17 -65Z', color)
-    line([38, -77], [31, -64], '#fff', 4)
-    c.restore()
-  }
-  path('M-25 -93Q-40 -82 -31 -55L-34 -48Q0 -41 34 -48L31 -55Q40 -82 25 -93Z', color)
-  path('M-31 -81L-14 -50L-27 -52L-31 -58M25 -85L29 -58L9 -51', '#1313374d', null)
-  path('M-31 -62L-8 -53L-30 -56M30 -71L9 -54L31 -63', '#ffdd62', null)
-  if (!front) label('7', 0, -66, 29, 'white', null, 'Title')
-  else path('M-17 -89L0 -74L16 -89M-10 -82L0 -61L11 -83', '#fff8cd', null)
   c.save()
-  c.translate(0, -124)
-  c.rotate(Math.sin(t * 4) * 0.025)
+  c.translate(hx, hy)
+  path('M-24 -10L23 -10L26 7L0 12L-26 7Z', '#1d3259', null)
+  c.restore()
+}
+function drawShirt(p, front, color) {
+  const [hx, hy] = p.hip
+  const [cx, cy] = p.chest
+  const width = 29 - Math.abs(p.turn) * 6
+  c.save()
+  c.translate(hx, hy)
+  // Shear the shoulder line independently of the planted hips.
+  c.transform(width / 29, p.slope / 30, (hx - cx) / 30, (hy - cy) / 30, 0, 0)
+  path('M-24 -41Q-37 -32 -29 -7L-31 3Q0 11 31 3L29 -7Q37 -32 24 -41Z', color)
+  path('M-31 -29L-14 2L-27 0L-31 -6M25 -33L29 -6L9 1', '#1313374d', null)
+  path('M-31 -10L-8 -1L-30 -4M30 -19L9 -2L31 -11', '#ffdd62', null)
+  c.translate((front ? 1 : -1) * p.turn * 10, 0)
+  c.scale(1 - Math.abs(p.turn) * 0.24, 1)
+  if (!front) label('7', 0, -13, 27, 'white', null, 'Title')
+  else path('M-17 -37L0 -22L16 -37M-10 -30L0 -9L11 -31', '#fff8cd', null)
+  c.restore()
+}
+function drawArm(shoulder, elbow, hand, color, bat, palm = 0) {
+  const sleeve = [mix(shoulder[0], elbow[0], 0.74), mix(shoulder[1], elbow[1], 0.74)]
+  for (const [tint, w] of [
+    [ink, 20],
+    [skin, 15],
+  ]) {
+    line(shoulder, elbow, tint, w)
+    line(elbow, hand, tint, w)
+  }
+  line(shoulder, sleeve, ink, 25)
+  line(shoulder, sleeve, color, 20)
+  const dir = Math.atan2(elbow[1] - shoulder[1], elbow[0] - shoulder[0])
+  const cuff = (s) => [sleeve[0] - Math.sin(dir) * s, sleeve[1] + Math.cos(dir) * s]
+  line(cuff(-8), cuff(8), '#fff8cd', 3)
+  if (bat) {
+    const band = (k) => [mix(elbow[0], hand[0], k), mix(elbow[1], hand[1], k)]
+    line(band(0.59), band(0.72), '#fff', 16)
+    racket(...hand, bat.angle, bat.flip, bat.edge, bat.face)
+  }
+  oval(...hand, 10 + palm * 6, 10 - palm * 3, skin, ink)
+  if (bat) {
+    c.save()
+    c.translate(...hand)
+    c.rotate(bat.angle)
+    path('M-6 -5Q-4 -12 1 -9L5 -6', skin, '#bd683e', 1.7)
+    c.restore()
+  }
+}
+function player(t, front, id, p, flip, exhaust, twiddle, edge) {
+  const color = front ? rivals[id][3] : '#ed3240'
+  const hair = front ? rivals[id][4] : '#19233e'
+  const twist = Math.cos(twiddle * Math.PI)
+  const backFace = p.cross > 0.5 ? !flip : flip
+  const bat = {
+    angle: p.angle,
+    flip: twist > 0 ? !backFace : backFace,
+    edge,
+    face: Math.max(0.14, Math.abs(twist * (1 - 0.76 * Math.sin(p.cross * Math.PI)))),
+  }
+  c.save()
+  if (front) c.scale(-1, 1)
+  c.translate(p.rootX, p.rootY)
+  if (!front) oval(0, p.jump, 81, 14, '#fff4a05e', '#fffcaf', 2.5)
+  oval(0, p.jump, 69, 12, '#64364c42')
+  drawLegs(p, color)
+  const freeArm = () => drawArm(p.freeShoulder, p.freeElbow, p.freeHand, color, null, p.palm)
+  if (!front || p.palm < 0.5) freeArm()
+  const playingArm = () => drawArm(p.shoulder, p.elbow, p.wrist, color, bat)
+  // The playing arm passes in front of the chest on BOTH sides of the net.
+  // From the rear it disappears behind the shirt and head, never over the 7.
+  if (!front) playingArm()
+  drawShirt(p, front, color)
+  drawHead(t, front, id, color, hair, exhaust, p)
+  if (front && p.palm >= 0.5) freeArm()
+  if (front) playingArm()
+  c.restore()
+}
+function drawHead(t, front, id, color, hair, exhaust, p) {
+  c.save()
+  c.translate(...p.head)
+  c.rotate(p.tilt)
+  if (front) c.scale(-1, 1)
   if (front && (id === 1 || id === 4)) {
     oval(40, -34, 20, 26, hair, ink)
     path('M42 -39Q71 -52 68 4L58 -3L57 18Q42 2 42 -39Z', hair)
@@ -2907,6 +3267,8 @@ function player(t, front, id, move, swing, flip, exhaust, hand, edge) {
   oval(0, -3, 50, 49, hair, ink, 3.5)
   if (front) {
     for (let s of [-1, 1]) oval(s * 43, 11, 9, 11, skin, ink)
+    c.save()
+    c.translate(-p.gaze * 5, 0)
     oval(0, 6, 43, 39, skin, ink)
     for (let s of [-1, 1]) {
       c.save()
@@ -2914,15 +3276,17 @@ function player(t, front, id, move, swing, flip, exhaust, hand, edge) {
       oval(30, 24, 8, 4, '#fa957b')
       if (t % 4.5 > 0.14) {
         oval(19, 11, 10, 13, 'white')
-        oval(17, 10, 7.8, 12, '#251d33')
-        oval(17, 15, 5, 5, '#854a38')
-        oval(15, 6, 3.3, 4, 'white')
+        const look = 17 - s * p.gaze * 2.2
+        oval(look, 10, 7.8, 12, '#251d33')
+        oval(look, 15, 5, 5, '#854a38')
+        oval(look - 2, 6, 3.3, 4, 'white')
         path('M8 5Q18 -1 31 0L29 4Q20 1 8 9', '#171929', null)
       } else line([10, 12], [28, 10], ink, 3)
       line([9, 0], [28, -8], ink, 3.4)
       c.restore()
     }
     path(exhaust ? 'M-6 32Q0 17 6 32Z' : 'M-6 29Q0 33 7 27', exhaust ? '#ac3741' : null, ink, 2.3)
+    c.restore()
   }
   const spikes =
     'M-42 10L-58 -9L-47 -10L-61 -34L-42 -29L-46 -51L-25 -45L-12 -63L-4 -48Q11 -64 35 -59L24 -50L53 -47L43 -34L60 -25L48 -17L54 -2L41 10'
@@ -2948,7 +3312,12 @@ function player(t, front, id, move, swing, flip, exhaust, hand, edge) {
       '#0d1630',
       null,
     )
-    const flutter = 8 * Math.sin(t * 7)
+    c.save()
+    c.translate(72 * p.cross, 0)
+    c.translate(-36, 0)
+    c.rotate(-p.cross * 2.18)
+    c.translate(36, 0)
+    const flutter = 7 * Math.sin(t * 7)
     path(
       `M-34 -8Q-57 -4 -73 ${10 + flutter}L-98 ${7 + flutter}Q-87 ${30 + flutter} -66 20L-41 4Q-55 29 -79 ${35 + flutter}L-64 ${42 + flutter}Q-38 27 -34 -8Z`,
       color,
@@ -2956,11 +3325,31 @@ function player(t, front, id, move, swing, flip, exhaust, hand, edge) {
       2,
     )
     oval(-36, -3, 10, 8, color, ink)
-    oval(45, 11, 7, 10, skin, ink)
+    c.restore()
+    c.save()
+    if (p.gaze < 0) c.scale(-1, 1)
+    if (p.set > 0) {
+      c.save()
+      c.globalAlpha = Math.abs(p.gaze)
+      path('M40 -2Q56 -5 52 14L55 18L50 20Q48 32 27 35L35 22L36 11Z', skin, ink, 2)
+      oval(49, 10, 2.5, 6, ink)
+      line([46, 1], [51, 4], ink, 2.5)
+      c.restore()
+    }
+    c.restore()
+    c.save()
+    c.globalAlpha = 1 - p.cross
+    oval(45 - 8 * p.set, 12, 7, 10, skin, ink)
+    c.globalAlpha = p.cross
+    oval(-45 + 8 * p.set, 12, 7, 10, skin, ink)
+    c.restore()
   }
   if (front && id === 2) {
+    c.save()
+    c.translate(-p.gaze * 5, 0)
     for (const s of [-1, 1]) rect(s * 19 - 13, 1, 26, 21, 6, '#b5f4ff33', ink, 3)
     line([-6, 9], [6, 9], ink, 3)
+    c.restore()
   }
   if (front && id === 3) path('M11 -43L14 -24L21 -33L24 -17L37 -42L25 -35L28 -46Z', '#ffc543', null)
   if (front && id === 4)
@@ -2968,50 +3357,6 @@ function player(t, front, id, move, swing, flip, exhaust, hand, edge) {
       oval(36 + Math.sin(j * 1.257) * 6, -17 + Math.cos(j * 1.257) * 6, 4, 4, 'white')
   if (front && id === 5) path('M-22 -54L-8 -34L5 -39L-2 -30L-11 -26Z', '#dceaff', null)
   if (exhaust) path('M48 -8Q30 17 47 17Q60 16 48 -8', '#83dfff', '#fff', 2)
-  c.restore()
-  // Arm follows the ball on contact and finishes across the body.
-  const s = front ? -1 : 1
-  let hx = s * 57,
-    hy = -65,
-    a = s * 0.86
-  if (swing) {
-    const f = Math.min(1, swing.t * 1.6),
-      w = swing.weight
-    const cut = !swing.attack
-    const side = swing.back ? -1 : 1
-    // Invert the torso animation before aiming the paddle center at the ball.
-    const x = swing.dx * Math.cos(lean) + (swing.dy - lift) * Math.sin(lean)
-    const y = (swing.dy - lift) * Math.cos(lean) - swing.dx * Math.sin(lean)
-    const angle = Math.atan2(x - s * 26, -y - 82)
-    a = mix(a, angle + side * s * (cut ? 1 : -1) * f, w)
-    hx = mix(hx, x - Math.sin(a) * 32 - side * s * f * 44, w)
-    hy = mix(hy, y + Math.cos(a) * 32 + (cut ? 38 : -42) * f, w)
-  }
-  // Bound the arm's reach during recovery, including a sprint after a wide save.
-  const reach = Math.hypot(hx - 26 * s, hy + 82)
-  if (reach > 88) {
-    hx = 26 * s + ((hx - 26 * s) * 88) / reach
-    hy = -82 + ((hy + 82) * 88) / reach
-  }
-  const elbow = [(hx + s * 29) / 2 + s * 9, (hy - 78) / 2 + 12]
-  for (let [col, w] of [
-    [ink, 20],
-    [skin, 15],
-  ]) {
-    line([s * 26, -82], elbow, col, w)
-    line(elbow, [hx, hy], col, w)
-  }
-  line([s * 26, -82], elbow, ink, 23)
-  line([s * 26, -82], elbow, color, 18)
-  line(
-    [mix(elbow[0], hx, 0.63), mix(elbow[1], hy, 0.63)],
-    [mix(elbow[0], hx, 0.76), mix(elbow[1], hy, 0.76)],
-    '#fff',
-    17,
-  )
-  if (hand && !swing) a += hand * Math.PI * 2
-  racket(hx, hy, a, flip, edge)
-  oval(hx, hy, 10, 10, skin, ink)
   c.restore()
 }
 function machine() {
@@ -3070,6 +3415,8 @@ function net() {
 let viewport,
   fx = [],
   swings = {},
+  poses = [],
+  leadIn = null,
   shake = 0
 function resize() {
   const w = innerWidth,
@@ -3117,6 +3464,8 @@ function sceneEvent(g, type, arg) {
   if (type === 'reset') {
     fx = []
     swings = {}
+    poses = []
+    leadIn = null
     shake = 0
   }
   if (type === 'shot') {
@@ -3125,15 +3474,16 @@ function sceneEvent(g, type, arg) {
     const xy = ballProjector(g)(arg.from.x, arg.from.z, arg.from.y)
     swings[front ? 1 : 0] = {
       start: g.time,
-      point: arg.from,
-      attack: b.offensive || (front && b.speed > 50),
+      ...strokeTarget(g, front, arg.from),
+      kind: strokeStyle(b),
       back: !!b.back,
     }
+    const delay = prepareStroke(g, front, swings[+front])
     if (b.chanceHit && g.d.motion) shake = g.time + 0.15
     if (!g.practice || !front)
       fx.push({ start: g.time, xy, big: b.chanceHit, hit: true, color: b.offensive ? '#ffb000' : '#caffff' })
-    tone(b.offensive ? 530 : 840, 0.09, 0.12, 180, 'triangle')
-    tone(1330, 0.045, 0.06, 680)
+    tone(b.offensive ? 530 : 840, 0.09, 0.12, 180, 'triangle', delay)
+    tone(1330, 0.045, 0.06, 680, 'sine', delay)
     if (b.chance) {
       tone(780, 0.12, 0.09, 1060, 'sine', 0.08)
       tone(1340, 0.23, 0.06, 1340, 'sine', 0.18)
@@ -3155,52 +3505,118 @@ function sceneEvent(g, type, arg) {
       tone(arg === 0 ? [523, 660, 784][i] : [390, 330, 261][i], 0.24, 0.064, undefined, 'sine', i * 0.09)
   }
 }
-function actor(g, front) {
+// The camera can pan or zoom during a rally. Only the instant of impact
+// needs a world-space target. Follow-through travels with the athlete.
+function actorFrame(g, front) {
   const x = front ? 640 + g.botX * 210 : 640 + g.x * laneWidth(g.z)
   const y = front ? (viewport.portrait ? 269 : 304 - 12 * (g.d.motion ? g.z : 2)) - g.botZ * 16 : footY(g.z)
   const sc = front ? (0.84 - g.botZ * 0.03) * (viewport.portrait ? 1.18 : 1) : playerScale(g.z)
   const { sx, sy } = courtCamera(g.z, g.d.motion)
-  const heightScale = (sc * sx) / sy
-  let sw = swings[front ? 1 : 0]
-  let t = sw ? (g.time - sw.start) / 0.38 : 10
-  let weight = 1 - t * t
-  let prep = 0
-  if (!front && g.phase === 'in' && t >= 1) {
-    const state = g.guide
-    const left = (state.at - g.f.t) * g.f.duration
-    if (!state.move && !state.late && left < 0.28 && (!state.only || state.key !== 'o')) {
-      const a = clamp(1 - left / 0.28, 0, 1)
-      t = 0
-      weight = a * a * (3 - 2 * a)
-      prep = g.queue ? clamp(left / 0.13, 0, 1) : 1
-      sw = { point: state.point, back: state.point.x < g.x, attack: g.f.ball.chance || g.f.ball.depth < 0.44 }
+  return { x, y, sc, heightScale: (sc * sx) / sy }
+}
+function strokeTarget(g, front, point) {
+  const { x, y, sc, heightScale } = actorFrame(g, front)
+  const [u, v] = ballProjector(g)(point.x, point.z, point.y)
+  const { sy, netY } = courtCamera(g.z, g.d.motion)
+  const hud = 341 + (viewport.h * 0.135 - netY) / sy
+  const minFeet = front ? Math.max(234, hud + heightScale * 182) : Math.min(550, 511 + 37 * heightScale)
+  return {
+    dx: ((u - x) / sc) * (front ? -1 : 1),
+    dy: (v - y) / heightScale,
+    advance: Math.max(0, (y - minFeet) / heightScale),
+  }
+}
+function strokeCue(g, front) {
+  const last = swings[+front]
+  if (last && g.time - last.start < 0.52) return { ...last, time: g.time - last.start }
+  if (front && g.phase === 'out') {
+    const f = g.f
+    return {
+      ...strokeTarget(g, true, position(f, 1)),
+      time: (f.t - 1) * f.duration,
+      kind: rivalStyle(g),
+      back: f.botBack,
     }
   }
-  let swing = null,
-    stepX = 0,
-    stepY = 0
-  if (t < 1) {
-    const { x: bx, z, y: by } = sw.point
-    const [u, v] = ballProjector(g)(bx, z, by)
-    const dx = (u - x) / sc,
-      dy = (v - y) / heightScale
-    const shoulder = front ? -26 : 26
-    // Close long reaches with a side step or jump instead of stretching the arm.
-    const reach = Math.hypot(dx - shoulder, dy + 82)
-    const step = weight * Math.max(0, 1 - 106 / Math.max(reach, 1))
-    stepX = (dx - shoulder) * step
-    stepY = (dy + 82) * step
-    swing = {
-      ...sw,
-      t,
-      weight,
-      air: Math.max(0, -stepY),
-      dx: dx - stepX + (sw.back ? -1 : 1) * 35 * prep,
-      dy: dy - stepY + (sw.attack ? 1 : -1) * 28 * prep,
+  if (!front && g.phase === 'in') {
+    const s = g.guide
+    if (s.move || s.late) return null
+    const incoming = g.f.ball
+    const key = s.key || (incoming.chance ? 'l' : incoming.depth < 0.44 ? 'i' : 'j')
+    return {
+      ...strokeTarget(g, false, s.point),
+      time: Math.min(0, (g.f.t - s.at) * g.f.duration),
+      kind: plannedStroke(key, g.zone, incoming.chance),
+      back: backhand(key, s.point.x < g.x),
+      waiting: !g.queue,
     }
   }
+  if ((g.phase === 'ready' || g.phase === 'toss') && g.server === +front && !g.tutorial) {
+    const point = servePoint(g, front)
+    return {
+      ...strokeTarget(g, front, point),
+      time: g.phase === 'toss' ? Math.max(-0.14, -g.timer) : -0.14,
+      kind: 'serve',
+      toss: g.phase === 'toss' ? 1 - g.timer / 0.62 : 0,
+    }
+  }
+  return null
+}
+// Input and scoring resolve immediately. Present a quick toss, or finish the
+// last step of a sudden change of side before starting the outgoing flight.
+function prepareStroke(g, front, stroke) {
+  const last = poses[+front]
+  if (!g.d.motion || !last || g.time - last.at > 0.09) return 0
+  if (stroke.kind === 'serve' && last.name === 'ready') {
+    leadIn = { elapsed: 0, duration: 0.24, front, stroke }
+  } else if (!front && last.receiving) {
+    const target = athletePose(g.time, false, g.footwork[0], { ...stroke, time: 0 })
+    const distance = Math.hypot(target.rootX - last.pose.rootX, target.rootY - last.pose.rootY)
+    if (distance < 54) return 0
+    const duration = Math.min(0.14, distance * 0.0008)
+    leadIn = { from: last.pose, target, elapsed: 0, duration, front }
+  } else return 0
+  return leadIn.duration / g.d.speed
+}
+function leadFrame(g, dt) {
+  if (!leadIn) return null
+  const { front, stroke, from, target, duration } = leadIn
+  leadIn.elapsed += dt
+  const k = leadIn.elapsed / duration
+  if (k >= 1) {
+    leadIn = null
+    return null
+  }
+  if (stroke) {
+    const cue = { ...stroke, time: Math.max(-0.14, (k - 1) * duration), toss: k }
+    return { front, pose: athletePose(g.time, front, g.footwork[+front], cue), toss: k }
+  }
+  return { front, pose: changeStance(from, target, k) }
+}
+function matchPose(g, front) {
+  const index = +front
+  const previous = poses[index]
+  const cue = strokeCue(g, front)
+  const receiving = g.phase === (front ? 'out' : 'in')
+  const name = receiving ? cue?.kind + '/' + !!cue?.back : g.phase
+  const pose = athletePose(g.time, front, g.footwork[index], cue)
+  let blend = previous?.blend
+  if (previous?.name !== name) {
+    blend = null
+    if (previous?.receiving && (receiving || g.phase === 'point')) {
+      const duration = clamp(-(cue?.time || 0), 0.11, 0.2)
+      blend = { start: previous.at, from: previous.pose, duration }
+    }
+  }
+  const phase = blend ? (g.time - blend.start) / blend.duration : 1
+  const shown = phase < 1 ? changeStance(blend.from, pose, phase) : pose
+  poses[index] = { at: g.time, name, receiving, pose: shown, blend: phase < 1 ? blend : null }
+  return shown
+}
+function actor(g, front, override) {
+  const { x, y, sc, heightScale } = actorFrame(g, front)
   c.save()
-  c.translate(x + stepX * sc, y + stepY * heightScale)
+  c.translate(x, y)
   c.scale(sc, heightScale)
   if (front && g.practice) machine()
   else
@@ -3208,11 +3624,10 @@ function actor(g, front) {
       g.time,
       front,
       g.ai,
-      front ? g.phase === 'out' : g.moving,
-      swing,
+      override || matchPose(g, front),
       !front && g.flip,
       front ? g.aiStamina < 26 || g.stunned : g.stamina < 25,
-      !front && g.time - g.lastFlip < 0.27 ? (g.time - g.lastFlip) / 0.27 : 0,
+      !front && g.time - g.lastFlip < 0.2 ? (g.time - g.lastFlip) / 0.2 : 1,
       front ? undefined : g.d.edge,
     )
   c.restore()
@@ -3246,6 +3661,7 @@ function ballProjector(g) {
   const margin = Math.max(22 * k, (ballRadius(2.7) + 12) * sx + 4 * k)
   const left = 640 + (margin - center) / sx,
     right = 640 + (w - margin - center) / sx
+  const top = 341 + ((portrait ? 0.16 : 0.135) * h + margin - netY) / sy
   const bottom = 341 + ((portrait ? 0.775 : 0.89) * h - margin - netY) / sy
   const soften = (t, hi, width) =>
     t <= hi - width ? t : hi - width + width * Math.tanh((t - hi + width) / width)
@@ -3255,20 +3671,23 @@ function ballProjector(g) {
     const [u, v] = surface(x, z, y)
     const lift = shadow ? 0 : ((ballRadius(z) + 1) * sx) / sy
     const px = -soften(-soften(u, right, rightWidth), -left, leftWidth)
-    return [px, soften(v - lift, bottom, 75)]
+    // Leave the far-side racket and the apex of lobs below the scoreboard.
+    // Ground positions and table bounces stay on the original projection.
+    const py = shadow ? v : -soften(lift - v, -top, clamp(surface(0, -1)[1] - top - 20, 1, 53))
+    return [px, soften(py, bottom, 75)]
   }
 }
-function drawBall(g, f) {
+function drawBall(g, f, toss) {
   const project = ballProjector(g)
   let x,
     y,
     z,
     col = '#ffe338'
   if (!f) {
-    const hold = g.server ? { x: g.botX - 0.22, z: -1.09, y: 0.54 } : servePoint(g)
+    const hold = servePoint(g, !!g.server)
     x = hold.x
     z = hold.z
-    y = hold.y + 0.046 * Math.sin(g.time * 5)
+    y = hold.y
     if (g.phase === 'toss') {
       const t = 1 - g.timer / 0.62
       y = hold.y + 4 * t * (1 - t) * 1.47
@@ -3279,6 +3698,7 @@ function drawBall(g, f) {
     col = b.chance ? '#ffac16' : b.spin > 800 ? '#ff6539' : b.spin < -800 ? '#5ffaff' : '#fff5a0'
     if (f.dir < 0 && g.d.trail) col = ['', '#ff6afb', '#6bff9d'][g.d.trail]
     ;({ x, y, z } = position(f, t))
+    if (toss != null) y += 4 * toss * (1 - toss) * 0.46
     if (!g.d.motion && g.drill !== 4) col = '#fff7ac'
     const len = b.offensive ? 17 : 10
     for (let i = len; i > 0; i--) {
@@ -3405,7 +3825,7 @@ function drawGuide(g, s, layout) {
   oval(x(g.f.t), 14.5, 6, 6, s.late ? '#ff704e' : '#fff', ink, 1.8)
   c.restore()
 }
-function renderGame(g) {
+function renderGame(g, lead) {
   const { w, h, dpr, portrait } = viewport
   c.setTransform(dpr, 0, 0, dpr, 0, 0)
   const bgWidth = Math.max(w, h * 1.778)
@@ -3429,12 +3849,12 @@ function renderGame(g) {
   c.save()
   const { sx, sy, netY, half, spacing } = courtCamera(g.z, g.d.motion)
   const origin = w / 2 + g.x * (spacing - half)
-  const guide = g.phase === 'in' ? g.guide : null
+  const guide = !lead && g.phase === 'in' ? g.guide : null
   const layout = guide && guideLayout(g, guide)
   c.translate(origin, netY)
   c.scale(sx, sy)
   c.translate(-640, -341)
-  if (g.time < shake) {
+  if (!lead && g.time < shake) {
     const elapsed = g.time - shake + 0.15
     const strength = 5 * (1 - elapsed / 0.15)
     c.translate(Math.sin(elapsed * 267) * strength, Math.sin(elapsed * 233) * strength)
@@ -3479,8 +3899,7 @@ function renderGame(g) {
       line([x, y - 9], [x, y + 9], '#fffbe1cc', 3)
     }
   }
-  oval(640 + g.x * laneWidth(g.z), footY(g.z), 81 * playerScale(g.z), 15, '#fff4a05e', '#fffcaf', 3)
-  actor(g, true)
+  actor(g, true, lead?.front && lead.pose)
   table()
   if (g.phase === 'in' && g.feedback && g.feedbackEnd > g.time && !g.practice) {
     const sign = g.botX < 0 ? 1 : -1
@@ -3494,11 +3913,13 @@ function renderGame(g) {
     targetRing(g.aim * 0.78, -0.8, 32, '#fff799', g.time)
   net()
   const f = g.f
-  if (f && g.phase === 'in' && f.t < f.bounce + 0.09) targetRing(f.land.x, f.land.z, 30, '#9cffff', g.time)
-  actor(g, false)
+  if (!lead && f && g.phase === 'in' && f.t < f.bounce + 0.09)
+    targetRing(f.land.x, f.land.z, 30, '#9cffff', g.time)
+  actor(g, false, lead && !lead.front && lead.pose)
   if (guide) drawGuide(g, guide, layout)
   fx = fx.filter((e) => g.time - e.start < 0.34)
   for (const e of fx) {
+    if (lead && e.hit) continue
     const t = (g.time - e.start) / 0.34
     c.save()
     c.translate(...e.xy)
@@ -3527,7 +3948,7 @@ function renderGame(g) {
   if (g.phase === 'fault') {
     const netBall = f.ball.fault === 'net'
     if (f.t >= (netBall ? netImpact : 0.8)) label(netBall ? '对手下网' : '对手出界', 640, 386, 24, '#ffdf40')
-  } else if (g.phase === 'out') {
+  } else if (!lead && g.phase === 'out') {
     label(
       (f.ball.twiddle ? '倒板 · ' : '') + f.ball.label,
       640,
@@ -3543,7 +3964,7 @@ function renderGame(g) {
     label(g.twiddled ? '已倒板' : 'F 倒板', 640, 230, 26, '#ffe94a')
   }
   // Stroke names and impact effects should never hide the ball in flight.
-  if (g.phase !== 'point' && g.phase !== 'over') drawBall(g, f)
+  if (g.phase !== 'point' && g.phase !== 'over') drawBall(g, f, lead?.toss)
   c.restore()
 }
 
@@ -3673,7 +4094,7 @@ function show(id, replace = false) {
     c.scale(2.14, 2.14)
     c.lineJoin = 'round'
     c.lineCap = 'round'
-    player(2, true, +portrait.dataset.rival, false, null, false, false, 0, false)
+    player(2, true, +portrait.dataset.rival, athletePose(2, true), false, false, 1, false)
     c = saveCtx
   }
 }
@@ -3833,7 +4254,12 @@ const pages = {
       `<h3>11 分制 · 净胜两分</h3><p>每两分交换发球，10 平后每分交换。削球内战一局有效相持达 90 秒且双方总分不足 18 分时，从下一分开始轮换发球。接发方完成 13 次回击即得分。</p>
  <h3>从校园到世界</h3><p>训练每组 8 球，完成 5 球达标。训练和比赛都赚经验，升级可自由加点。闯过五站赛事赢得签名装备，解锁更多海绵厚度和赞助。</p><p>存档在本机当前浏览器中。试拍室数据为游戏模拟值，正转速表示上旋，负值表示下旋。</p>`,
     ][page] +
-    (!game ? row(block('跟练削中反攻', 'tutorial', true)) : ''),
+    row(
+      !game ? block('跟练削中反攻', 'tutorial', true) : '',
+      location.protocol !== 'file:'
+        ? '<a class="block replay" href="docs/strokes.html" target="_blank" rel="noopener">动作慢放 ↗</a>'
+        : '',
+    ),
   pause: () =>
     `${row(block('继续对局', 'resume', true), block('操作指南', 'help'))}${row(block('设置', 'settings'), game.practice ? block('调整球拍', 'shop') : '', block('退出对局', 'confirm'))}`,
   confirm: () =>
@@ -4066,9 +4492,7 @@ function start(cfg) {
   lastHUD = lastControls = ''
   game = new Match(cfg, data, (type, arg) => {
     if (type === 'reset') {
-      fx = []
-      swings = {}
-      shake = 0
+      sceneEvent(null, 'reset')
       more = cfg.drill === 3
       return
     }
@@ -4089,12 +4513,13 @@ function loop(t) {
   if (!game || paused) return
   let dt = clamp((t - lastTime) / 1000, 0, 0.08) * data.speed
   lastTime = t
-  while (dt > 0 && !paused) {
+  const presenting = !!leadIn
+  while (dt > 0 && !paused && !leadIn) {
     const step = Math.min(dt, 1 / 100)
     game.run(step)
     dt -= step
   }
-  renderGame(game)
+  renderGame(game, leadFrame(game, presenting ? dt : 0))
   ui(game)
   if (!paused) raf = requestAnimationFrame(loop)
 }

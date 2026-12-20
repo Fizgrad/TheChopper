@@ -2,7 +2,7 @@
 
 一款中文 Q 版单人乒乓球游戏。退到远台，用长胶借对方的上旋削回重下旋，再送一板不转。对手读转失误冒高时，正手反攻。对手突然摆短时，冲到近台反手爆挑。
 
-[在线游玩](https://fizgrad.github.io/TheChopper/) · [主菜单截图](./docs/menu.jpg) · [回球点变绿](./docs/rally.jpg) · [回球落台](./docs/landing.jpg)
+[在线游玩](https://fizgrad.github.io/TheChopper/) · [双视角动作慢放](https://fizgrad.github.io/TheChopper/docs/strokes.html) · [主菜单截图](./docs/menu.jpg) · [回球点变绿](./docs/rally.jpg) · [回球落台](./docs/landing.jpg)
 
 ## 开始游戏
 
@@ -36,6 +36,14 @@
 | Esc | 暂停、返回 |
 
 触屏可按住方向键，或在球场内拖动跑位。用「落点」选择出球方向，横屏的击球键在底栏右侧，竖屏在右下角。「更多」可展开其余手法。支持多点触控。暂停后可看说明、调速度，试拍和训练还可换拍。
+
+### 观察挥拍
+
+网页版的「玩法说明 → [动作慢放](https://fizgrad.github.io/TheChopper/docs/strokes.html)」并排展示同一手法的背面和正面。可以拖动时间轴、逐帧查看或点「定格触球」。黄色圆点标出触球位置，虚线表示拍心轨迹。下载完整项目后可直接打开 [docs/strokes.html](./docs/strokes.html)。
+
+双方都用右手持拍。反手削球时，右脚稍前，向左转肩，肘部带动前臂在胸前向前下方切。背视角下，身体会遮住部分持拍臂。正手反拉从右侧低位引拍，蹬转后向前上方随挥。动作参考 [Larry Hodges 的削球分解](https://www.larrytt.com/ttsts/Step%2010%20-%20Chopping%20-%20Backspin%20Defense.pdf) 和[英格兰乒协的正手教学](https://newsarchive.tabletennisengland.co.uk/news/archived/developing-forehand-strokes/)，用程序控制 Q 版关节和拍面。
+
+临时改成侧身抢攻或反手突击时，系统按原来按键时的球位判定。开启动态效果时，若剩余时间不够换位，回球飞出前会补一小步，最长 0.14 个游戏秒。
 
 ## 生涯、训练和收藏
 
@@ -72,7 +80,9 @@ npm run test:bundle
 | --- | --- |
 | model.js | 对手、技能、器材、赛事、奖励与存档 |
 | engine.js | Match 对局状态机、球路计算、AI 和计分 |
-| view.js | 透视球台、球员关节和挥拍、落点轨迹和击球特效 |
+| motion.js | 站位、重心转移、引拍与随挥、手臂和球拍的位置 |
+| view.js | 透视球台、球员前后遮挡、落点轨迹和击球特效 |
+| docs/strokes.html / docs/strokes.js | 复用实战动作的双视角慢放页 |
 | icons.js / style.css | 矢量图标、标题、界面布局 |
 | app.js | 菜单、输入、HUD、音效、帧循环和结算 |
 | tests/ | 规则测试与浏览器流程测试 |

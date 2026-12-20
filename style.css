@@ -575,6 +575,15 @@ small {
 .row > .block {
   flex: 1;
 }
+.block.replay {
+  text-align: center;
+  color: var(--ink);
+  font-weight: 900;
+  text-decoration: none;
+}
+.block.replay:hover {
+  background: #fff3ac;
+}
 .seg {
   gap: 0.24rem;
   border-radius: 0.87rem;
