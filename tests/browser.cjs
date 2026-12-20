@@ -423,9 +423,22 @@ async function check() {
       assert(await read('game.replay.shot.ball.key === game.last.key && game.replay.shot.t === 1'))
       await click('filmPause')
       assert(await read('film.paused'))
-      for (let scene = 0; scene < 3; scene++) {
+      const captions = [
+        '这一夜，削球登上了王座。',
+        '直板快攻VS两面弧圈',
+        '长胶倒板VS削中反攻',
+        '四强，四种打法。',
+      ]
+      for (const [scene, caption] of captions.entries()) {
         await click('filmNext')
-        assert(await read('film.scene.picture === pictures[' + scene + ']'))
+        const ids = [[0], [1, 1], [2, 2], [1, 1, 2, 2]][scene]
+        assert.deepEqual(
+          await read(
+            'Array.from(film.node.querySelectorAll("img"), img => pictures.findIndex(p => p.src === img.src))',
+          ),
+          ids,
+        )
+        assert.equal(await p.locator('.captionLine strong').textContent(), caption)
         assert.equal(await p.locator('.captionLine').evaluate((el) => getComputedStyle(el).opacity), '1')
       }
       await click('filmNext')
@@ -439,7 +452,7 @@ async function check() {
       await click('filmSkip')
       assert.equal(await read('localStorage.getItem(saveKey)'), saved)
       assert.equal(await read('screen'), 'result')
-      console.log('✓ 实战夺冠、实际制胜球慢放、三幕字幕和致敬，重看跳过均不重复结算')
+      console.log('✓ 实战夺冠、制胜球慢放、两场半决赛、四强同框和致敬，重看跳过均不重复结算')
     }
     await click('home')
   }

@@ -2137,6 +2137,48 @@ kbd {
   object-fit: cover;
   object-position: 50% 8%;
 }
+.lineup {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  background: #060e26;
+}
+.lineup.quartet {
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+}
+.lineup > div {
+  position: relative;
+  overflow: hidden;
+}
+.lineup .still {
+  inset: 0 auto 0 0;
+  width: 200%;
+  z-index: auto;
+  object-position: 21% 30%;
+}
+.lineup > :nth-child(even) .still {
+  left: auto;
+  right: 0;
+  object-position: 83% 30%;
+}
+.quartet > :last-child .still {
+  object-position: 77% 30%;
+}
+.lineup:not(.quartet) + .captionLine strong {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  font-size: 1.19em;
+}
+.captionLine em {
+  font:
+    italic 0.82em Title,
+    sans-serif;
+  color: #ffdc80;
+}
 .captionLine,
 .shotLine {
   position: absolute;
@@ -2309,7 +2351,7 @@ kbd {
   color: #ffedb9;
 }
 @media (max-aspect-ratio: 6/5) {
-  .still {
+  .story > .still {
     height: min(99vw, 77%);
     top: 50%;
     transform: translateY(-59%);
@@ -2317,6 +2359,12 @@ kbd {
   }
   .story::after {
     background: linear-gradient(to bottom, #060e26 0%, transparent 20%, transparent 57%, #060e26 79%);
+  }
+  .lineup {
+    bottom: 16%;
+  }
+  .lineup.quartet {
+    grid-template-columns: repeat(2, 1fr);
   }
   .captionLine {
     bottom: auto;
@@ -2326,6 +2374,8 @@ kbd {
   }
   .captionLine small {
     font-size: max(12px, 0.69em);
+    letter-spacing: 0.1em;
+    gap: 0.6em;
   }
   .honor {
     font-size: 5.55vw;
@@ -2335,6 +2385,22 @@ kbd {
   }
   .filmTools button {
     min-height: 2.58em;
+  }
+}
+@media (max-aspect-ratio: 2/3) {
+  .lineup {
+    top: 6%;
+    bottom: 22%;
+    gap: 3px;
+  }
+  .lineup:not(.quartet) {
+    grid-template-columns: 1fr;
+  }
+  .story:has(.lineup)::after {
+    background: linear-gradient(to bottom, #060e26 5%, transparent 14%, transparent 64%, #060e26 79%);
+  }
+  .lineup + .captionLine {
+    top: 78%;
   }
 }
 @media (max-width: 410px) {

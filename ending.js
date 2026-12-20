@@ -1,26 +1,12 @@
 'use strict'
 // Still illustrations are loaded only for the rival who can unlock this ending.
-const panels = [
-  ['assets/crown.webp', '另一条世界线 · 巴黎 2003', '这一夜，削球登上了王座。', 3.9],
-  [
-    'assets/doorway.webp',
-    '第二天清晨 · 街角球馆',
-    '两个孩子一早就等在球馆门口。<br>「教练，我也想学削球！」',
-    4.8,
-  ],
-  [
-    'assets/reunion.webp',
-    '十年后 · 世乒赛男单决赛',
-    '当年的两个孩子，隔着球网握了握手。<br>这一回，球台两端都是削球手。',
-    5,
-  ],
-]
+const panels = ['assets/crown.webp', 'assets/semifinal-a.webp', 'assets/semifinal-b.webp']
 const epilogue = document.querySelector('#epilogue')
 const pictures = []
 let film = null
 function preloadEnding() {
   if (pictures.length) return
-  for (const [url] of panels) {
+  for (const url of panels) {
     const img = new Image()
     img.className = 'still'
     img.alt = ''
@@ -28,6 +14,19 @@ function preloadEnding() {
     img.src = url
     pictures.push(img)
   }
+}
+// Use the two halves of each semifinal again for the four-player closing shot.
+function lineup(images) {
+  const grid = document.createElement('div')
+  grid.className = images.length === 1 ? 'lineup' : 'lineup quartet'
+  for (const image of images) {
+    for (let side = 0; side < 2; side++) {
+      const pane = document.createElement('div')
+      pane.append(image.cloneNode())
+      grid.append(pane)
+    }
+  }
+  return grid
 }
 function drawReplay(g, { t, reply }) {
   const { shot, error } = g.replay
@@ -104,23 +103,32 @@ function endingScenes(g) {
         ' RPM</div>',
     })
   }
-  panels.forEach(([, place, line, duration], i) => {
+  const story = (duration, image, place, line, sounds = []) => {
     scenes.push({
       id: 'story',
       duration,
-      picture: pictures[i],
+      picture: image,
       text: '<div class="captionLine"><small>' + place + '</small><strong>' + line + '</strong></div>',
-      sounds:
-        i === 1
-          ? [
-              { at: 0.26, play: () => playImpact('table', { level: 0.48, pan: -0.4 }) },
-              { at: 0.65, play: () => playImpact('table', { level: 0.32, pan: -0.25 }) },
-            ]
-          : i === 2
-            ? [{ at: 1, play: () => playCrowd('cheer') }]
-            : [],
+      sounds,
     })
-  })
+  }
+  const versus = (left, right) => '<span>' + left + '</span><em>VS</em><span>' + right + '</span>'
+  const hit = (at, key, type, pan) => ({ at, play: () => playImpact(key, { type, pan, level: 0.76 }) })
+  story(3.9, pictures[0], '另一条世界线 · 巴黎 2003', '这一夜，削球登上了王座。')
+  story(3.5, lineup([pictures[1]]), '十年后 · 男单半决赛第一场', versus('直板快攻', '两面弧圈'), [
+    hit(0.38, 'b', '正胶', -0.55),
+    hit(0.63, 'table', '', 0.19),
+    hit(0.83, 'l', '反胶', 0.55),
+  ])
+  story(3.5, lineup([pictures[2]]), '巴黎 2013 · 男单半决赛第二场', versus('长胶倒板', '削中反攻'), [
+    hit(0.29, 'f', '', -0.55),
+    hit(0.58, 'y', '长胶', -0.55),
+    hit(0.98, 'table', '', 0.19),
+    hit(1.43, 'v', '反胶', 0.55),
+  ])
+  story(2.8, lineup(pictures.slice(1)), '另一条世界线 · 巴黎 2013', '四强，四种打法。', [
+    { at: 0.32, play: () => playCrowd('cheer') },
+  ])
   scenes.push({
     id: 'tribute',
     duration: 5,
