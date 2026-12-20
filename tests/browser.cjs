@@ -72,7 +72,7 @@ async function check() {
       c = isolated.getContext('2d')
       const g = { server: 0, x: -0.24, z: 0, time: 0 }
       drawBall(g, null)
-      const [x, y] = surface(0, 1.33, 0.22)
+      const [x, y] = ballProjector(g)(0, 1.33, 0.22)
       const [r, v, b, a] = c.getImageData(x, y, 1, 1).data
       c = mainContext
       return a === 255 && r > 240 && v > 226 && b > 158
@@ -253,6 +253,76 @@ async function check() {
           }
         }
       }
+      // Inspect actual raster transforms for the sight, paddle and ball.
+      // Use a fresh canvas so the normal render loop keeps its own context.
+      const screenContext = c
+      const isolated = document.createElement('canvas')
+      isolated.width = canvas.width
+      isolated.height = canvas.height
+      c = isolated.getContext('2d')
+      let paddle, center, ballZ, pixelRadius
+      const ellipse = c.ellipse.bind(c)
+      c.ellipse = function (x, y, rx, ry, ...args) {
+        const location = () => new DOMPoint(x, y).matrixTransform(c.getTransform())
+        if (x === 0 && y === -32 && rx === 19 && ry === 22) paddle = location()
+        if (rx === ry && rx === ballRadius(ballZ) + 1) {
+          center = location()
+          const m = c.getTransform()
+          pixelRadius = rx * Math.hypot(m.a, m.b)
+        }
+        ellipse(x, y, rx, ry, ...args)
+      }
+      for (const motion of [false, true]) {
+        data.motion = motion
+        let scale = null
+        game = new Match({ mode: 'quick' }, data, (type, arg) => sceneEvent(game, type, arg))
+        game.launch(1, aiFeed('高吊'), 0.6)
+        game.f.t = game.f.bounce
+        ballZ = position(game.f, game.f.t).z
+        for (const depth of [0, 1, 2]) {
+          game.z = depth
+          pixelRadius = center = null
+          renderGame(game)
+          const { sx, sy, netY } = courtCamera(depth, motion)
+          const ratio = pixelRadius / (sx * (surface(1, 1)[0] - surface(-1, 1)[0]))
+          if (scale && Math.abs(scale - ratio) > 1e-7) issues.push('zoom')
+          const mark = surface(game.f.land.x, game.f.land.z)
+          if (
+            !center ||
+            Math.abs(center.y + pixelRadius - (netY + (mark[1] - 341) * sy) * viewport.dpr) > 0.5
+          )
+            issues.push('bounce mark')
+          scale = ratio
+        }
+        for (const [feed, depth, side, key] of [
+          ['短球', 0, -0.3, 'i'],
+          ['高吊', 1, 0.45, 'k'],
+          ['平击', 2, -0.8, 'j'],
+          ['爆冲', 1, 0.9, 'o'],
+          ['机会球', 1, 0.32, 'l'],
+        ]) {
+          game = new Match({ mode: 'quick' }, data, (type, arg) => sceneEvent(game, type, arg))
+          game.z = depth
+          game.launch(1, aiFeed(feed), side)
+          game.x = game.contactX + (key === 'o' ? -1.4 : side < 0 ? 0.26 : -0.26)
+          game.f.t = game.inputAt
+          game.time = 1.1
+          const guide = guideLayout(game, game.guide)
+          game.input(key)
+          if (game.phase !== 'out') issues.push('stroke ' + feed)
+          ballZ = game.f.from.z
+          paddle = center = null
+          renderGame(game)
+          if (
+            !paddle ||
+            !center ||
+            Math.hypot(paddle.x - center.x, paddle.y - center.y) > 0.5 ||
+            Math.hypot(guide.cx * viewport.dpr - center.x, guide.cy * viewport.dpr - center.y) > 0.5
+          )
+            issues.push('contact ' + feed)
+        }
+      }
+      c = screenContext
       game = null
       play.hidden = true
       for (const page of [
@@ -282,7 +352,7 @@ async function check() {
     assert.deepEqual(overflow, [], width + 'px 溢出 ' + JSON.stringify(overflow))
   }
   assert.deepEqual(errors, [])
-  console.log('✓ 九种尺寸下检查跑位、拖动、来球及普通和进阶按键，无浏览器错误')
+  console.log('✓ 九种尺寸下检查跑位、按键、准星、拍面、球体缩放与触台位置，无浏览器错误')
 }
 check()
   .catch((e) => {

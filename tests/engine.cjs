@@ -306,9 +306,13 @@ test('退台后大角球继续向外飞，左右两侧均可跑到边线外', ()
     assert.equal(g.x * side, 1.58)
     g.keys.clear()
     while (g.f.t < 0.96) g.run(0.01)
+    const expected = g.contact
     g.input('j')
-    g.run(0.015)
+    // A buffered stroke now fires at the sight, never 0.035 turns before it.
+    assert(g.queue)
+    while (g.phase === 'in') g.run(0.01)
     assert.equal(g.phase, 'out')
+    assert.deepEqual(g.f.from, expected)
   }
 })
 test('发球站位与第一跳均合法，手动退台可覆盖辅助回位', () => {
@@ -344,4 +348,178 @@ test('左右场外发球的第一跳仍在己方半台，第二跳落在对方�
           assert(Math.abs(second.x) < 1 && second.z < 0 && second.z > -1 && Math.abs(second.y) < 1e-8)
           assert(position(f, (f.bounce * f.from.z) / (f.from.z - f.land.z)).y > 0.319)
         }
+})
+test('绿区两端、中心和末帧按键使用同一触球时刻，换帧率也能接到', () => {
+  for (const depth of [0, 1, 2])
+    for (const feed of ['爆冲', '平击', '高吊', '机会球', '短球'])
+      for (const part of [0, 0.25, 0.5, 0.98, 1])
+        for (const tick of [0.008, 0.016, 0.05]) {
+          const g = create()
+          g.d.assist = false
+          g.z = feed === '短球' ? 0 : depth
+          g.launch(1, aiFeed(feed), 0.55)
+          g.x = g.contactX - 0.23
+          const key = feed === '机会球' ? 'l' : feed === '短球' ? 'i' : 'j'
+          const s = g.receive(key)
+          assert(s.open >= g.f.bounce)
+          g.f.t = part === 1 ? s.close : s.open + part * (s.close - s.open)
+          if (g.f.t >= s.at) g.f.intercept = s.at
+          assert(g.guide.ready && g.receive(key).ready)
+          const expected = g.guide.point
+          g.input(key)
+          while (g.phase === 'in') g.run(tick)
+          assert.equal(g.phase, 'out')
+          assert.equal(g.stats.returns, 1)
+          assert.deepEqual(g.f.from, expected)
+        }
+})
+test('横向失位和短球离台时不亮绿，来得及补位可以接住', () => {
+  for (const dir of [-1, 1]) {
+    const g = create()
+    g.d.assist = false
+    g.z = 1
+    g.x = -dir * 1.3
+    g.launch(1, aiFeed('平击'), dir * 0.91)
+    g.f.t = g.inputAt
+    assert(!g.guide.ready)
+    assert(g.guide.move[0].includes(dir > 0 ? '右' : '左'))
+    g.input('j')
+    g.run(0.01)
+    assert.equal(g.phase, 'in')
+    g.x = g.contactX - dir * 0.2
+    g.run(0.01)
+    assert.equal(g.phase, 'out')
+    const short = create()
+    short.d.assist = false
+    short.z = 1
+    short.launch(1, aiFeed('短球'), dir * 0.2)
+    short.f.t = short.inputAt
+    assert(!short.guide.ready)
+    assert(short.guide.move[0].includes('上台'))
+    short.input('i')
+    while (short.phase === 'in') short.run(0.01)
+    assert(short.reason.includes('短球'))
+  }
+})
+test('过了普通绿区只能使用仍然有效的救险手法，过期不再亮绿', () => {
+  const g = create()
+  g.d.assist = false
+  g.launch(1, aiFeed('爆冲'), 0.15)
+  g.f.intercept = g.inputAt
+  g.f.t = g.receive().close + 0.001
+  assert(!g.receive().ready)
+  assert(g.guide.only && g.guide.key === 'o')
+  g.input('k')
+  assert(g.notice.includes('过晚'))
+  assert.equal(g.phase, 'in')
+  g.input('o')
+  assert.equal(g.phase, 'out')
+})
+test('落台后不会再随机判抢攻失误，危险强攻会收到真实反击', () => {
+  for (const key of ['l', 'v', 'b', 'i', 'm', 'j', 'k']) {
+    let bounce = 0
+    const g = new Match(
+      { mode: 'quick' },
+      fresh(),
+      (type) => {
+        if (type === 'bounce') bounce++
+      },
+      () => 0,
+    )
+    g.z = 0
+    const incoming = aiFeed('爆冲')
+    incoming.punish = true
+    g.launch(1, incoming, 0.1)
+    g.f.t = g.inputAt
+    g.input(key)
+    assert.equal(g.phase, 'out')
+    const f = g.f
+    const p = position(f, f.bounce)
+    assert(Math.abs(p.x - f.land.x) < 1e-8 && p.y === 0 && Math.abs(p.z) <= 1)
+    while (g.phase === 'out') g.run(0.02)
+    assert.equal(bounce, 1)
+    assert.equal(g.points[1], 0)
+    if (f.ball.offensive) {
+      assert.equal(g.phase, 'in')
+      assert(g.f.ball.punish)
+      assert.deepEqual(g.f.from, position(f, 1))
+    }
+  }
+})
+test('对手下网和出界各自有一板球路，结束前不得分、不触台、不提示挥拍', () => {
+  for (const key of ['j', 'k']) {
+    const events = []
+    const g = new Match(
+      { mode: 'quick' },
+      fresh(),
+      (type) => events.push(type),
+      () => 0,
+    )
+    g.launch(1, aiFeed('爆冲'), 0.3)
+    g.f.t = g.inputAt
+    g.x = 0
+    g.aiStamina = 0
+    g.input(key)
+    const f = g.f
+    while (g.phase === 'out') g.run(0.016)
+    assert.equal(g.phase, 'fault')
+    assert.deepEqual(g.f.from, position(f, 1))
+    assert.equal(g.points[0], 0)
+    assert.equal(g.f.ball.fault, key === 'j' ? 'net' : 'long')
+    g.input('j')
+    assert.equal(g.queue, null)
+    events.length = 0
+    for (let i = 0; i <= 100; i++) {
+      const p = position(g.f, i / 100)
+      if (key === 'j') assert(p.z < 0)
+      else if (p.z < 1) assert(p.y > 0)
+    }
+    const end = position(g.f, 1)
+    if (key === 'k') assert(end.z > 1 && end.y < 0)
+    while (g.phase === 'fault') g.run(0.01)
+    assert.equal(g.points[0], 1)
+    assert(g.reason.includes(key === 'j' ? '下网' : '出界'))
+    assert.equal(events.includes('net'), key === 'j')
+    assert(!events.includes('bounce'))
+  }
+})
+test('训练回球落台但未达任务时明确说明原因', () => {
+  const g = create({ mode: 'train', drill: 1 })
+  g.start()
+  g.x = g.contactX
+  g.f.t = g.inputAt
+  g.input('i')
+  while (g.phase === 'out') g.run(0.01)
+  assert.equal(g.winner, 1)
+  assert(g.reason.includes('已落台') && g.reason.includes('靶区'))
+})
+test('身后球提示退台，接一板后才能重新选择新的回球纵深', () => {
+  const g = create()
+  g.z = 2
+  g.launch(1, aiFeed('爆冲'), 0.38)
+  while (g.f.t < g.inputAt) g.run(0.01)
+  assert(g.guide.ready)
+  g.z = 1
+  assert(g.guide.move[0].includes('后退'))
+  g.z = 2
+  g.input('j')
+  while (g.phase === 'out') g.run(0.01)
+  assert.equal(g.phase, 'in')
+  g.z = 0
+  assert.equal(g.inputAt, 0.75)
+})
+test('轮换第十三次回击必须实际落台才计分', () => {
+  for (const hitter of [0, 1]) {
+    const g = create({ challenge: 2, ai: 5 })
+    g.sets[0] = 1 - hitter
+    g.receives = 12
+    g.launch(hitter ? 1 : -1, aiFeed('平击'), 0.26)
+    g.run(g.f.duration * (g.f.bounce - 0.01))
+    assert.equal(g.receives, 12)
+    assert.equal(g.total, 20)
+    g.run(g.f.duration * 0.02)
+    assert.equal(g.winner, hitter)
+    assert.equal(g.total, 21)
+    assert.equal(g.phase, 'point')
+  }
 })

@@ -19,6 +19,17 @@ const shots = {
 }
 const serves = { j: '勾手侧下', k: '不转发球', l: '急长奔球', u: '勾手侧上' }
 const attackKeys = ['l', 'i', 'b', 'm', 'v']
+const tableKeys = ['i', 'm', 'n', 'y']
+const inputBuffer = 0.105
+const lobBonus = 0.14
+const netImpact = 0.76
+const reachIssues = {
+  short: ['↑ 短球上台', '短球没赶上 · 提前上台'],
+  near: ['↑ 这招限近台', '这一招需要在近台使用'],
+  passed: ['↓ 往后退', '球已过身 · 别急着上台'],
+  left: ['← 向左移动', '左侧没跑到 · 提前左移或放高球'],
+  right: ['向右移动 →', '右侧没跑到 · 提前右移或放高球'],
+}
 const mix = (a, b, t) => a + (b - a) * t
 const distance = (a, b) => Math.abs(a - b)
 function makeShot(label, speed, spin, side, arc, wobble, depth, extra = {}) {
@@ -182,6 +193,20 @@ function servePoint(g) {
 }
 function position(f, t) {
   const { from, to, ball, dir, land, bounce } = f
+  // A misread by the opponent has its own flight, without a legal table bounce.
+  if (ball.fault) {
+    const net = ball.fault === 'net'
+    const u = net ? Math.min(1, t / netImpact) : t
+    const drop = net ? Math.max(0, t - netImpact) * 0.7 : 0
+    return {
+      x: mix(from.x, to.x, u),
+      z: mix(from.z, to.z, u),
+      y: mix(from.y, net ? 0.17 : -0.28, u) + 4 * u * (1 - u) * ball.arc - drop,
+    }
+  }
+  // Ease through the contact plane so late input stays close to the racket.
+  if (f.intercept != null && t > f.intercept)
+    t = f.intercept + 0.072 * (1 - Math.exp(-(t - f.intercept) / 0.072))
   // Slow the last part of the rebound near the player, without discontinuities on a late return.
   if (dir === 1 && t > 0.9) t = 0.9 + 0.18 * (1 - Math.exp(-5.56 * (t - 0.9)))
   const first = f.firstBounce ?? 0.28
@@ -217,7 +242,9 @@ function position(f, t) {
       (u * 2 - u * u * 1.22) *
       (1 - ball.wobble * 0.27 * u)
   }
-  return { x: x + ball.wobble * 0.032 * Math.sin(t * 19) * Math.sin(Math.PI * t), y, z }
+  // Wobble dies away at table contact, exactly at the marked landing point.
+  const drift = Math.sin(Math.PI * (q <= 1 ? q : u))
+  return { x: x + ball.wobble * 0.032 * Math.sin(t * 19) * drift, y, z }
 }
 class Match {
   constructor(cfg, d, event = () => {}, random = Math.random) {
@@ -280,10 +307,13 @@ class Match {
     )
   }
   get inputAt() {
-    return this.f?.ball.depth < 0.44 ? 0.79 : 0.75 + 0.125 * this.z
+    return this.f?.intercept ?? (this.f?.ball.depth < 0.44 ? 0.79 : 0.75 + 0.125 * this.z)
+  }
+  get contact() {
+    return position(this.f, Math.max(this.f.t, this.inputAt))
   }
   get contactX() {
-    return position(this.f, this.inputAt).x
+    return this.contact.x
   }
   get window() {
     if (!this.f) return 0.2
@@ -305,6 +335,37 @@ class Match {
       (this.balance * 0.003 + 0.7)
     )
   }
+  // One clock and one reach test for the on-court guide, buttons and actual swing.
+  receive(key = '') {
+    const f = this.f
+    const at = this.inputAt
+    const point = this.contact
+    const gap = distance(this.x, point.x)
+    const win = this.window
+    const open = Math.max(f.bounce, at - win)
+    const extra = key === 'o' ? lobBonus : key === 'i' ? 0.017 * this.d.skills[4] : 0
+    const close = at + win + extra
+    const end = at + win + lobBonus
+    let move = null
+    if (f.ball.depth < 0.44 && this.zone !== 0) move = reachIssues.short
+    else if (f.interceptDepth != null && this.z < f.interceptDepth - 0.6) move = reachIssues.passed
+    else if (tableKeys.includes(key) && this.zone !== 0) move = reachIssues.near
+    else if (gap > (key === 'o' ? 1.65 : 0.68) + 0.049 * this.d.skills[0])
+      move = point.x < this.x ? reachIssues.left : reachIssues.right
+    const early = f.t < open
+    const late = f.t > close
+    return { key, at, point, gap, win, open, close, end, move, early, late, ready: !move && !early && !late }
+  }
+  get guide() {
+    if (this.queue) return this.receive(this.queue.key)
+    if (this.drill === 3) return this.receive('o')
+    if (this.tutorial) return this.receive(lessons[this.lesson][1])
+    const s = this.receive()
+    if (s.late && this.f.ball.depth < 0.44 && this.receive('i').ready)
+      return { ...this.receive('i'), only: true }
+    if ((s.late || s.move) && this.receive('o').ready) return { ...this.receive('o'), only: true }
+    return s
+  }
   reset() {
     this.phase = 'ready'
     this.timer = 0
@@ -314,6 +375,7 @@ class Match {
     this.rhythm = 100
     this.receives = 0
     this.queue = null
+    this.missed = ''
     this.f = null
     this.last = null
     this.repeat = 0
@@ -368,12 +430,42 @@ class Match {
       return
     }
     if (this.phase !== 'in' || !shots[key]) return
-    const dt = this.inputAt - this.f.t
-    if (dt > this.window + 0.105) {
+    const state = this.receive(key)
+    if (this.f.t < state.open - inputBuffer) {
+      this.missed = '按键过早 · 等回球点变绿'
       this.message('稍早，再等一下')
       return
     }
-    this.queue = { key, early: Math.max(0, dt) }
+    if (state.late) {
+      this.missed ||= '挥拍过晚 · 提前一点按键'
+      this.message('挥拍过晚')
+      return
+    }
+    this.notice = this.missed = ''
+    this.queue = { key, early: Math.max(0, state.at - this.f.t) }
+    // Sample a late stroke on the frame the user saw, before the next physics tick.
+    if (this.f.t >= state.at) this.returnQueued(state)
+  }
+  returnQueued(state) {
+    const { key, early } = this.queue
+    if (state.move || state.late) {
+      if (state.move) this.missed = state.move[1]
+      if (state.late) this.queue = null
+      return
+    }
+    this.queue = null
+    const err = Math.max(0, this.f.t - state.at, early - state.win * 0.72)
+    const quality = clamp(
+      1.08 - (0.29 * err) / state.win - (100 - this.balance) / 330 - (100 - this.stamina) / 510,
+      0.59,
+      1.06,
+    )
+    if (state.gap > 0.5) {
+      this.balance = Math.max(0, this.balance - (this.d.skills[0] >= 4 ? 6 : 25))
+      this.stamina = Math.max(0, this.stamina - 7)
+    }
+    if (key === 'o') this.balance = 100
+    this.hit(key, quality, false)
   }
   message(t) {
     this.notice = t
@@ -403,53 +495,42 @@ class Match {
     const f = this.f,
       before = f.t
     f.t += dt / f.duration
+    if (this.phase === 'fault') {
+      if (before < netImpact && f.t >= netImpact && f.ball.fault === 'net')
+        this.emit('net', position(f, netImpact))
+      if (f.t >= 1) {
+        f.t = 1
+        this.finish(0, f.ball.fault === 'net' ? '对手拉球下网' : '对手回球出界')
+      }
+      return
+    }
     if (this.tutorial && this.phase === 'in') f.t = Math.min(f.t, this.inputAt)
     if (f.ball.serving && before < f.bounce * f.firstBounce && f.t >= f.bounce * f.firstBounce)
       this.emit('bounce', position(f, f.bounce * f.firstBounce))
-    if (before < f.bounce && f.t >= f.bounce) this.emit('bounce', f.land)
+    if (before < f.bounce && f.t >= f.bounce) {
+      this.emit('bounce', f.land)
+      if (!f.ball.serving && this.checkExp(f.dir > 0 ? 1 : 0)) return
+    }
     if (this.phase === 'out') {
-      if (f.t >= 1) this.reply()
+      if (f.t >= 1) {
+        f.t = 1
+        this.reply()
+      }
       return
     }
-    const t = this.inputAt
-    if (this.queue && f.t >= t - 0.035) {
-      const { key, early } = this.queue
-      this.queue = null
-      const err = Math.max(0, f.t - t, early - this.window * 0.72)
-      const gap = distance(this.x, position(f, f.t).x)
-      const rescue = key === 'o'
-      if (f.ball.depth < 0.44 && this.zone !== 0) {
-        this.message('短球！向前上台')
-        return
-      }
-      if (['i', 'm', 'n', 'y'].includes(key) && this.zone !== 0) {
-        this.message('这招需要近台')
-        return
-      }
-      if (gap > (rescue ? 1.65 : 0.68) + 0.049 * this.d.skills[0]) {
-        this.message(f.to.x < this.x ? '向左移动' : '向右移动')
-        return
-      }
-      if (err > this.window + (rescue ? 0.14 : key === 'i' ? 0.017 * this.d.skills[4] : 0)) {
-        this.finish(1, early > 0.2 ? '挥拍过早' : '挥拍过晚')
-        return
-      }
-      let quality = clamp(
-        1.08 - (0.29 * err) / this.window - (100 - this.balance) / 330 - (100 - this.stamina) / 510,
-        0.59,
-        1.06,
-      )
-      if (gap > 0.5) {
-        this.balance = Math.max(0, this.balance - (this.d.skills[0] >= 4 ? 6 : 25))
-        this.stamina -= 7
-      }
-      if (rescue) this.balance = 100
-      this.hit(key, quality, false)
-    } else if (f.t > t + this.window + 0.07)
-      this.finish(
-        1,
-        this.notice || (f.ball.depth < 0.44 && this.zone !== 0 ? '短球需要上台' : '错过击球时机'),
-      )
+    const at = this.inputAt
+    if (f.t >= at && f.intercept == null) {
+      // Freeze the passing instant once, never rewind the ball when the player moves.
+      f.intercept = Math.max(before, at)
+      if (f.ball.depth >= 0.44) f.interceptDepth = this.z
+      if (this.queue && !this.receive(this.queue.key).move) f.t = f.intercept
+    }
+    if (this.queue && f.t >= this.inputAt) {
+      this.returnQueued(this.receive(this.queue.key))
+      if (this.phase !== 'in') return
+    }
+    const state = this.receive()
+    if (f.t > state.end) this.finish(1, this.missed || state.move?.[1] || '漏接来球 · 回球点变绿时按键')
   }
   move(dt) {
     const k = this.keys,
@@ -462,7 +543,12 @@ class Match {
     const v = (3.22 + 0.23 * foot) * (0.72 + 0.0028 * this.stamina)
     const target = this.pointer
     if (dz || target) this.serveMoved = true
-    const recover = this.d.assist && this.phase === 'out' && this.f.t > 0.38
+    // After a forced reach the player must recover manually or buy time with a lob.
+    const recover =
+      this.d.assist &&
+      this.phase === 'out' &&
+      this.f.t > 0.38 &&
+      (!this.f.ball.pressured || this.f.ball.key === 'o')
     let goal = this.x
     if (target) goal = target.x
     else if (auto) {
@@ -503,9 +589,11 @@ class Match {
     const land = { x: clamp(x, -0.95, 0.95), y: 0, z: dir * ball.depth }
     // Wide cross-court loops keep travelling sideways after the bounce.
     const runout = dir > 0 && !short
-    const to = runout
-      ? { x: clamp(land.x + 0.43 * (land.x - from.x), -1.48, 1.48), z: 2.32 }
-      : { x: land.x * 1.11, z: dir * (short ? 0.92 : 1.68) }
+    const to = ball.fault
+      ? { x: land.x, z: ball.fault === 'net' ? -0.04 : 1.6 }
+      : runout
+        ? { x: clamp(land.x + 0.43 * (land.x - from.x), -1.48, 1.48), z: 2.32 }
+        : { x: land.x * 1.11, z: dir * (short ? (dir === 1 ? 1.36 : 0.92) : 1.68) }
     const duration =
       (dir > 0 ? 1.84 - 0.009 * ball.speed - 0.123 * this.diff : 1.18 - 0.006 * ball.speed) +
       (ball.arc > 0.8 ? 0.22 : 0)
@@ -515,16 +603,20 @@ class Match {
       ball,
       dir,
       t: 0,
-      duration: clamp(duration, 0.46, 2.2),
+      duration: ball.fault
+        ? ball.fault === 'net'
+          ? 0.64
+          : 0.9
+        : clamp(duration * (ball.rush ? 0.64 : 1), 0.46, 2.2),
       land,
       bounce: short ? 0.56 : 0.62,
       firstBounce: ball.serving ? Math.max(0.28, (Math.abs(from.z) - 0.82) / Math.abs(from.z - land.z)) : 0,
     }
-    this.phase = dir > 0 ? 'in' : 'out'
+    this.phase = ball.fault ? 'fault' : dir > 0 ? 'in' : 'out'
     if (!ball.serving) this.placed = false
     this.queue = null
     this.rally++
-    this.notice = ''
+    this.missed = this.notice = ''
     this.stats.max = Math.max(this.stats.max, this.rally)
     this.emit('shot', this.f)
   }
@@ -611,18 +703,18 @@ class Match {
       return
     }
     if (this.practice) {
-      const ok =
-        [
-          b.zone === (this.trials % 2 ? 2 : 0),
-          b.key === 'i' && distance(land.x, this.target) < 0.23,
-          b.flipUsed && b.key === this.taskSpin,
-          b.key === 'o',
-          b.key === (this.lastFeed === '平击' ? 'k' : 'j'),
-        ][this.drill] ?? true
-      this.finish(ok ? 0 : 1, ok ? b.label : '未完成指定动作')
+      const zone = this.trials % 2 ? 2 : 0
+      const readSpin = this.lastFeed === '平击' ? 'k' : 'j'
+      const unmet = [
+        b.zone !== zone && (zone ? '请退到远台回击' : '请在近台回击'),
+        b.key !== 'i' ? '需用 I 爆挑' : distance(land.x, this.target) >= 0.23 && '未命中金色靶区',
+        !b.flipUsed ? '发球前先倒板' : b.key !== this.taskSpin && '需发' + serves[this.taskSpin],
+        b.key !== 'o' && '需用 O 放高球',
+        b.key !== readSpin && '需用' + shots[readSpin],
+      ][this.drill]
+      this.finish(unmet ? 1 : 0, unmet ? '已落台 · ' + unmet : b.label)
       return
     }
-    if (this.checkExp(0)) return
     const diff = this.diff
     const side = distance(land.x, this.last?.x || 0)
     const delta = this.last ? Math.abs(b.spin - this.last.spin) : 0
@@ -645,23 +737,6 @@ class Match {
     if (mirror && !b.offensive) impact *= 0.33
     if (this.repeat > 0) impact -= this.repeat * 5
     const punish = !b.serving && (this.repeat > 0 || b.weak || b.quality < 0.78)
-    if (
-      b.pressured &&
-      !b.offensive &&
-      b.key !== 'o' &&
-      this.rand() <
-        clamp(
-          (this.repeat > 1 ? 0.56 : this.repeat === 1 ? 0.23 : 0.015) +
-            diff * 0.047 +
-            (1 - b.quality) * 0.87 -
-            (this.zone === 2 ? 0.13 : 0),
-          0,
-          0.96,
-        )
-    ) {
-      this.finish(1, this.repeat ? '对手看穿重复手法 · 试试变转或变线' : '对手抢攻得分 · 退台或放高球救险')
-      return
-    }
     if (this.ai === 3 && this.last?.x > 0.48 && land.x < -0.5) impact += 50
     const before = this.rhythm
     this.rhythm = clamp(this.rhythm - impact * (1.24 - diff * 0.15), 0, 100)
@@ -693,8 +768,15 @@ class Match {
         : b.hard
           ? 0.09
           : 0
-      if (this.rand() < risk + (1 - b.quality) * 0.36) {
-        this.finish(1, '抢攻失误 · 等机会球再发力')
+      // A legal bounce is final. Risky attacks give the rival a playable counter.
+      if (
+        !b.chanceHit &&
+        this.aiStamina > 0 &&
+        this.rhythm > 0 &&
+        (this.repeat > 0 || this.rand() < risk + (1 - b.quality) * 0.36)
+      ) {
+        this.feedback = '强攻被反击'
+        this.computer(false, false, true)
         return
       }
       const lethal = b.chanceHit ? 0.95 : b.shortHit ? 0.7 : 0.1
@@ -726,7 +808,11 @@ class Match {
     if (this.rhythm <= 0 || this.aiStamina <= 0 || this.rand() < (100 - this.rhythm) * 0.00072) {
       this.stats.tricks++
       if (this.aiStamina <= 0 || this.rand() < 0.18) {
-        this.finish(0, b.spin < -1800 ? '对手拉球下网' : '对手判断失误出界')
+        const fault = b.spin < -1800 ? 'net' : 'long'
+        const missed = aiFeed('爆冲')
+        missed.fault = fault
+        missed.arc = fault === 'net' ? 0.1 : 0.56
+        this.launch(1, missed, this.x > 0 ? -0.64 : 0.64)
         return
       }
       this.rhythm = 0
@@ -756,7 +842,7 @@ class Match {
     this.stunned = chance
     if (chance) {
       type = '机会球'
-      this.feedback = '读转失误！'
+      this.feedback = '对手误判！'
       this.feedbackEnd = this.time + 1.1
     }
     if (this.practice)
@@ -772,6 +858,11 @@ class Match {
       b.punish = true
       b.speed = 83 + 4 * this.diff
       b.spin += 650
+      if (this.repeat >= 2) {
+        b.rush = true
+        b.label = '大角快攻'
+        b.side = this.x < 0 ? 2250 : -2250
+      }
     }
     if (serving && !this.practice && !this.tutorial) {
       b.serving = true
@@ -781,10 +872,10 @@ class Match {
         b.label = '急长奔球'
       }
       b.spin = Math.round(b.spin)
-    } else if (!serving && this.checkExp(1)) return
+    }
     let x = b.body ? this.x * 0.9 : chance ? 0.36 : (this.rand() - 0.5) * (1.46 + this.diff * 0.1)
     if (this.tutorial) x = [-0.46, 0.44, 0.38, -0.4][this.lesson]
-    if (punish) x = this.x < 0 ? 0.9 : -0.9
+    if (punish) x = (this.x < 0 ? 1 : -1) * (b.rush ? 0.95 : 0.9)
     if (this.ai === 3 && !chance && type === '侧身') x = this.x < 0 ? 0.92 : -0.92
     if (this.drill === 3) x = this.trials % 2 ? 0.94 : -0.94
     if (this.cfg.mode === 'lab' && !b.body) x = [-0.68, 0.68, 0][this.trials % 3]

@@ -1159,10 +1159,15 @@ kbd {
     inset 0 -0.24em #e38b0e;
 }
 .chance .act-l,
-.short .act-i {
+.short .act-i,
+.saveLob .act-o {
   background: #ff503c;
   color: white;
   animation: hint 0.38s alternate infinite;
+}
+.away :is(.act-i, .act-n, .act-m, .act-y) {
+  opacity: 0.62;
+  filter: saturate(0.55);
 }
 @keyframes hint {
   to {
@@ -1181,6 +1186,12 @@ kbd {
 }
 .readout b {
   color: #ffdb27;
+}
+.readout.compact {
+  width: max-content;
+  max-width: 12em;
+  padding: 0.27em 0.65em;
+  line-height: 1.45;
 }
 .readout svg {
   display: block;

@@ -1167,10 +1167,15 @@ kbd {
     inset 0 -0.24em #e38b0e;
 }
 .chance .act-l,
-.short .act-i {
+.short .act-i,
+.saveLob .act-o {
   background: #ff503c;
   color: white;
   animation: hint 0.38s alternate infinite;
+}
+.away :is(.act-i, .act-n, .act-m, .act-y) {
+  opacity: 0.62;
+  filter: saturate(0.55);
 }
 @keyframes hint {
   to {
@@ -1189,6 +1194,12 @@ kbd {
 }
 .readout b {
   color: #ffdb27;
+}
+.readout.compact {
+  width: max-content;
+  max-width: 12em;
+  padding: 0.27em 0.65em;
+  line-height: 1.45;
 }
 .readout svg {
   display: block;
@@ -1829,6 +1840,17 @@ const shots = {
 }
 const serves = { j: '勾手侧下', k: '不转发球', l: '急长奔球', u: '勾手侧上' }
 const attackKeys = ['l', 'i', 'b', 'm', 'v']
+const tableKeys = ['i', 'm', 'n', 'y']
+const inputBuffer = 0.105
+const lobBonus = 0.14
+const netImpact = 0.76
+const reachIssues = {
+  short: ['↑ 短球上台', '短球没赶上 · 提前上台'],
+  near: ['↑ 这招限近台', '这一招需要在近台使用'],
+  passed: ['↓ 往后退', '球已过身 · 别急着上台'],
+  left: ['← 向左移动', '左侧没跑到 · 提前左移或放高球'],
+  right: ['向右移动 →', '右侧没跑到 · 提前右移或放高球'],
+}
 const mix = (a, b, t) => a + (b - a) * t
 const distance = (a, b) => Math.abs(a - b)
 function makeShot(label, speed, spin, side, arc, wobble, depth, extra = {}) {
@@ -1992,6 +2014,20 @@ function servePoint(g) {
 }
 function position(f, t) {
   const { from, to, ball, dir, land, bounce } = f
+  // A misread by the opponent has its own flight, without a legal table bounce.
+  if (ball.fault) {
+    const net = ball.fault === 'net'
+    const u = net ? Math.min(1, t / netImpact) : t
+    const drop = net ? Math.max(0, t - netImpact) * 0.7 : 0
+    return {
+      x: mix(from.x, to.x, u),
+      z: mix(from.z, to.z, u),
+      y: mix(from.y, net ? 0.17 : -0.28, u) + 4 * u * (1 - u) * ball.arc - drop,
+    }
+  }
+  // Ease through the contact plane so late input stays close to the racket.
+  if (f.intercept != null && t > f.intercept)
+    t = f.intercept + 0.072 * (1 - Math.exp(-(t - f.intercept) / 0.072))
   // Slow the last part of the rebound near the player, without discontinuities on a late return.
   if (dir === 1 && t > 0.9) t = 0.9 + 0.18 * (1 - Math.exp(-5.56 * (t - 0.9)))
   const first = f.firstBounce ?? 0.28
@@ -2027,7 +2063,9 @@ function position(f, t) {
       (u * 2 - u * u * 1.22) *
       (1 - ball.wobble * 0.27 * u)
   }
-  return { x: x + ball.wobble * 0.032 * Math.sin(t * 19) * Math.sin(Math.PI * t), y, z }
+  // Wobble dies away at table contact, exactly at the marked landing point.
+  const drift = Math.sin(Math.PI * (q <= 1 ? q : u))
+  return { x: x + ball.wobble * 0.032 * Math.sin(t * 19) * drift, y, z }
 }
 class Match {
   constructor(cfg, d, event = () => {}, random = Math.random) {
@@ -2090,10 +2128,13 @@ class Match {
     )
   }
   get inputAt() {
-    return this.f?.ball.depth < 0.44 ? 0.79 : 0.75 + 0.125 * this.z
+    return this.f?.intercept ?? (this.f?.ball.depth < 0.44 ? 0.79 : 0.75 + 0.125 * this.z)
+  }
+  get contact() {
+    return position(this.f, Math.max(this.f.t, this.inputAt))
   }
   get contactX() {
-    return position(this.f, this.inputAt).x
+    return this.contact.x
   }
   get window() {
     if (!this.f) return 0.2
@@ -2115,6 +2156,37 @@ class Match {
       (this.balance * 0.003 + 0.7)
     )
   }
+  // One clock and one reach test for the on-court guide, buttons and actual swing.
+  receive(key = '') {
+    const f = this.f
+    const at = this.inputAt
+    const point = this.contact
+    const gap = distance(this.x, point.x)
+    const win = this.window
+    const open = Math.max(f.bounce, at - win)
+    const extra = key === 'o' ? lobBonus : key === 'i' ? 0.017 * this.d.skills[4] : 0
+    const close = at + win + extra
+    const end = at + win + lobBonus
+    let move = null
+    if (f.ball.depth < 0.44 && this.zone !== 0) move = reachIssues.short
+    else if (f.interceptDepth != null && this.z < f.interceptDepth - 0.6) move = reachIssues.passed
+    else if (tableKeys.includes(key) && this.zone !== 0) move = reachIssues.near
+    else if (gap > (key === 'o' ? 1.65 : 0.68) + 0.049 * this.d.skills[0])
+      move = point.x < this.x ? reachIssues.left : reachIssues.right
+    const early = f.t < open
+    const late = f.t > close
+    return { key, at, point, gap, win, open, close, end, move, early, late, ready: !move && !early && !late }
+  }
+  get guide() {
+    if (this.queue) return this.receive(this.queue.key)
+    if (this.drill === 3) return this.receive('o')
+    if (this.tutorial) return this.receive(lessons[this.lesson][1])
+    const s = this.receive()
+    if (s.late && this.f.ball.depth < 0.44 && this.receive('i').ready)
+      return { ...this.receive('i'), only: true }
+    if ((s.late || s.move) && this.receive('o').ready) return { ...this.receive('o'), only: true }
+    return s
+  }
   reset() {
     this.phase = 'ready'
     this.timer = 0
@@ -2124,6 +2196,7 @@ class Match {
     this.rhythm = 100
     this.receives = 0
     this.queue = null
+    this.missed = ''
     this.f = null
     this.last = null
     this.repeat = 0
@@ -2178,12 +2251,42 @@ class Match {
       return
     }
     if (this.phase !== 'in' || !shots[key]) return
-    const dt = this.inputAt - this.f.t
-    if (dt > this.window + 0.105) {
+    const state = this.receive(key)
+    if (this.f.t < state.open - inputBuffer) {
+      this.missed = '按键过早 · 等回球点变绿'
       this.message('稍早，再等一下')
       return
     }
-    this.queue = { key, early: Math.max(0, dt) }
+    if (state.late) {
+      this.missed ||= '挥拍过晚 · 提前一点按键'
+      this.message('挥拍过晚')
+      return
+    }
+    this.notice = this.missed = ''
+    this.queue = { key, early: Math.max(0, state.at - this.f.t) }
+    // Sample a late stroke on the frame the user saw, before the next physics tick.
+    if (this.f.t >= state.at) this.returnQueued(state)
+  }
+  returnQueued(state) {
+    const { key, early } = this.queue
+    if (state.move || state.late) {
+      if (state.move) this.missed = state.move[1]
+      if (state.late) this.queue = null
+      return
+    }
+    this.queue = null
+    const err = Math.max(0, this.f.t - state.at, early - state.win * 0.72)
+    const quality = clamp(
+      1.08 - (0.29 * err) / state.win - (100 - this.balance) / 330 - (100 - this.stamina) / 510,
+      0.59,
+      1.06,
+    )
+    if (state.gap > 0.5) {
+      this.balance = Math.max(0, this.balance - (this.d.skills[0] >= 4 ? 6 : 25))
+      this.stamina = Math.max(0, this.stamina - 7)
+    }
+    if (key === 'o') this.balance = 100
+    this.hit(key, quality, false)
   }
   message(t) {
     this.notice = t
@@ -2213,53 +2316,42 @@ class Match {
     const f = this.f,
       before = f.t
     f.t += dt / f.duration
+    if (this.phase === 'fault') {
+      if (before < netImpact && f.t >= netImpact && f.ball.fault === 'net')
+        this.emit('net', position(f, netImpact))
+      if (f.t >= 1) {
+        f.t = 1
+        this.finish(0, f.ball.fault === 'net' ? '对手拉球下网' : '对手回球出界')
+      }
+      return
+    }
     if (this.tutorial && this.phase === 'in') f.t = Math.min(f.t, this.inputAt)
     if (f.ball.serving && before < f.bounce * f.firstBounce && f.t >= f.bounce * f.firstBounce)
       this.emit('bounce', position(f, f.bounce * f.firstBounce))
-    if (before < f.bounce && f.t >= f.bounce) this.emit('bounce', f.land)
+    if (before < f.bounce && f.t >= f.bounce) {
+      this.emit('bounce', f.land)
+      if (!f.ball.serving && this.checkExp(f.dir > 0 ? 1 : 0)) return
+    }
     if (this.phase === 'out') {
-      if (f.t >= 1) this.reply()
+      if (f.t >= 1) {
+        f.t = 1
+        this.reply()
+      }
       return
     }
-    const t = this.inputAt
-    if (this.queue && f.t >= t - 0.035) {
-      const { key, early } = this.queue
-      this.queue = null
-      const err = Math.max(0, f.t - t, early - this.window * 0.72)
-      const gap = distance(this.x, position(f, f.t).x)
-      const rescue = key === 'o'
-      if (f.ball.depth < 0.44 && this.zone !== 0) {
-        this.message('短球！向前上台')
-        return
-      }
-      if (['i', 'm', 'n', 'y'].includes(key) && this.zone !== 0) {
-        this.message('这招需要近台')
-        return
-      }
-      if (gap > (rescue ? 1.65 : 0.68) + 0.049 * this.d.skills[0]) {
-        this.message(f.to.x < this.x ? '向左移动' : '向右移动')
-        return
-      }
-      if (err > this.window + (rescue ? 0.14 : key === 'i' ? 0.017 * this.d.skills[4] : 0)) {
-        this.finish(1, early > 0.2 ? '挥拍过早' : '挥拍过晚')
-        return
-      }
-      let quality = clamp(
-        1.08 - (0.29 * err) / this.window - (100 - this.balance) / 330 - (100 - this.stamina) / 510,
-        0.59,
-        1.06,
-      )
-      if (gap > 0.5) {
-        this.balance = Math.max(0, this.balance - (this.d.skills[0] >= 4 ? 6 : 25))
-        this.stamina -= 7
-      }
-      if (rescue) this.balance = 100
-      this.hit(key, quality, false)
-    } else if (f.t > t + this.window + 0.07)
-      this.finish(
-        1,
-        this.notice || (f.ball.depth < 0.44 && this.zone !== 0 ? '短球需要上台' : '错过击球时机'),
-      )
+    const at = this.inputAt
+    if (f.t >= at && f.intercept == null) {
+      // Freeze the passing instant once, never rewind the ball when the player moves.
+      f.intercept = Math.max(before, at)
+      if (f.ball.depth >= 0.44) f.interceptDepth = this.z
+      if (this.queue && !this.receive(this.queue.key).move) f.t = f.intercept
+    }
+    if (this.queue && f.t >= this.inputAt) {
+      this.returnQueued(this.receive(this.queue.key))
+      if (this.phase !== 'in') return
+    }
+    const state = this.receive()
+    if (f.t > state.end) this.finish(1, this.missed || state.move?.[1] || '漏接来球 · 回球点变绿时按键')
   }
   move(dt) {
     const k = this.keys,
@@ -2272,7 +2364,12 @@ class Match {
     const v = (3.22 + 0.23 * foot) * (0.72 + 0.0028 * this.stamina)
     const target = this.pointer
     if (dz || target) this.serveMoved = true
-    const recover = this.d.assist && this.phase === 'out' && this.f.t > 0.38
+    // After a forced reach the player must recover manually or buy time with a lob.
+    const recover =
+      this.d.assist &&
+      this.phase === 'out' &&
+      this.f.t > 0.38 &&
+      (!this.f.ball.pressured || this.f.ball.key === 'o')
     let goal = this.x
     if (target) goal = target.x
     else if (auto) {
@@ -2313,9 +2410,11 @@ class Match {
     const land = { x: clamp(x, -0.95, 0.95), y: 0, z: dir * ball.depth }
     // Wide cross-court loops keep travelling sideways after the bounce.
     const runout = dir > 0 && !short
-    const to = runout
-      ? { x: clamp(land.x + 0.43 * (land.x - from.x), -1.48, 1.48), z: 2.32 }
-      : { x: land.x * 1.11, z: dir * (short ? 0.92 : 1.68) }
+    const to = ball.fault
+      ? { x: land.x, z: ball.fault === 'net' ? -0.04 : 1.6 }
+      : runout
+        ? { x: clamp(land.x + 0.43 * (land.x - from.x), -1.48, 1.48), z: 2.32 }
+        : { x: land.x * 1.11, z: dir * (short ? (dir === 1 ? 1.36 : 0.92) : 1.68) }
     const duration =
       (dir > 0 ? 1.84 - 0.009 * ball.speed - 0.123 * this.diff : 1.18 - 0.006 * ball.speed) +
       (ball.arc > 0.8 ? 0.22 : 0)
@@ -2325,16 +2424,20 @@ class Match {
       ball,
       dir,
       t: 0,
-      duration: clamp(duration, 0.46, 2.2),
+      duration: ball.fault
+        ? ball.fault === 'net'
+          ? 0.64
+          : 0.9
+        : clamp(duration * (ball.rush ? 0.64 : 1), 0.46, 2.2),
       land,
       bounce: short ? 0.56 : 0.62,
       firstBounce: ball.serving ? Math.max(0.28, (Math.abs(from.z) - 0.82) / Math.abs(from.z - land.z)) : 0,
     }
-    this.phase = dir > 0 ? 'in' : 'out'
+    this.phase = ball.fault ? 'fault' : dir > 0 ? 'in' : 'out'
     if (!ball.serving) this.placed = false
     this.queue = null
     this.rally++
-    this.notice = ''
+    this.missed = this.notice = ''
     this.stats.max = Math.max(this.stats.max, this.rally)
     this.emit('shot', this.f)
   }
@@ -2421,18 +2524,18 @@ class Match {
       return
     }
     if (this.practice) {
-      const ok =
-        [
-          b.zone === (this.trials % 2 ? 2 : 0),
-          b.key === 'i' && distance(land.x, this.target) < 0.23,
-          b.flipUsed && b.key === this.taskSpin,
-          b.key === 'o',
-          b.key === (this.lastFeed === '平击' ? 'k' : 'j'),
-        ][this.drill] ?? true
-      this.finish(ok ? 0 : 1, ok ? b.label : '未完成指定动作')
+      const zone = this.trials % 2 ? 2 : 0
+      const readSpin = this.lastFeed === '平击' ? 'k' : 'j'
+      const unmet = [
+        b.zone !== zone && (zone ? '请退到远台回击' : '请在近台回击'),
+        b.key !== 'i' ? '需用 I 爆挑' : distance(land.x, this.target) >= 0.23 && '未命中金色靶区',
+        !b.flipUsed ? '发球前先倒板' : b.key !== this.taskSpin && '需发' + serves[this.taskSpin],
+        b.key !== 'o' && '需用 O 放高球',
+        b.key !== readSpin && '需用' + shots[readSpin],
+      ][this.drill]
+      this.finish(unmet ? 1 : 0, unmet ? '已落台 · ' + unmet : b.label)
       return
     }
-    if (this.checkExp(0)) return
     const diff = this.diff
     const side = distance(land.x, this.last?.x || 0)
     const delta = this.last ? Math.abs(b.spin - this.last.spin) : 0
@@ -2455,23 +2558,6 @@ class Match {
     if (mirror && !b.offensive) impact *= 0.33
     if (this.repeat > 0) impact -= this.repeat * 5
     const punish = !b.serving && (this.repeat > 0 || b.weak || b.quality < 0.78)
-    if (
-      b.pressured &&
-      !b.offensive &&
-      b.key !== 'o' &&
-      this.rand() <
-        clamp(
-          (this.repeat > 1 ? 0.56 : this.repeat === 1 ? 0.23 : 0.015) +
-            diff * 0.047 +
-            (1 - b.quality) * 0.87 -
-            (this.zone === 2 ? 0.13 : 0),
-          0,
-          0.96,
-        )
-    ) {
-      this.finish(1, this.repeat ? '对手看穿重复手法 · 试试变转或变线' : '对手抢攻得分 · 退台或放高球救险')
-      return
-    }
     if (this.ai === 3 && this.last?.x > 0.48 && land.x < -0.5) impact += 50
     const before = this.rhythm
     this.rhythm = clamp(this.rhythm - impact * (1.24 - diff * 0.15), 0, 100)
@@ -2503,8 +2589,15 @@ class Match {
         : b.hard
           ? 0.09
           : 0
-      if (this.rand() < risk + (1 - b.quality) * 0.36) {
-        this.finish(1, '抢攻失误 · 等机会球再发力')
+      // A legal bounce is final. Risky attacks give the rival a playable counter.
+      if (
+        !b.chanceHit &&
+        this.aiStamina > 0 &&
+        this.rhythm > 0 &&
+        (this.repeat > 0 || this.rand() < risk + (1 - b.quality) * 0.36)
+      ) {
+        this.feedback = '强攻被反击'
+        this.computer(false, false, true)
         return
       }
       const lethal = b.chanceHit ? 0.95 : b.shortHit ? 0.7 : 0.1
@@ -2536,7 +2629,11 @@ class Match {
     if (this.rhythm <= 0 || this.aiStamina <= 0 || this.rand() < (100 - this.rhythm) * 0.00072) {
       this.stats.tricks++
       if (this.aiStamina <= 0 || this.rand() < 0.18) {
-        this.finish(0, b.spin < -1800 ? '对手拉球下网' : '对手判断失误出界')
+        const fault = b.spin < -1800 ? 'net' : 'long'
+        const missed = aiFeed('爆冲')
+        missed.fault = fault
+        missed.arc = fault === 'net' ? 0.1 : 0.56
+        this.launch(1, missed, this.x > 0 ? -0.64 : 0.64)
         return
       }
       this.rhythm = 0
@@ -2566,7 +2663,7 @@ class Match {
     this.stunned = chance
     if (chance) {
       type = '机会球'
-      this.feedback = '读转失误！'
+      this.feedback = '对手误判！'
       this.feedbackEnd = this.time + 1.1
     }
     if (this.practice)
@@ -2582,6 +2679,11 @@ class Match {
       b.punish = true
       b.speed = 83 + 4 * this.diff
       b.spin += 650
+      if (this.repeat >= 2) {
+        b.rush = true
+        b.label = '大角快攻'
+        b.side = this.x < 0 ? 2250 : -2250
+      }
     }
     if (serving && !this.practice && !this.tutorial) {
       b.serving = true
@@ -2591,10 +2693,10 @@ class Match {
         b.label = '急长奔球'
       }
       b.spin = Math.round(b.spin)
-    } else if (!serving && this.checkExp(1)) return
+    }
     let x = b.body ? this.x * 0.9 : chance ? 0.36 : (this.rand() - 0.5) * (1.46 + this.diff * 0.1)
     if (this.tutorial) x = [-0.46, 0.44, 0.38, -0.4][this.lesson]
-    if (punish) x = this.x < 0 ? 0.9 : -0.9
+    if (punish) x = (this.x < 0 ? 1 : -1) * (b.rush ? 0.95 : 0.9)
     if (this.ai === 3 && !chance && type === '侧身') x = this.x < 0 ? 0.92 : -0.92
     if (this.drill === 3) x = this.trials % 2 ? 0.94 : -0.94
     if (this.cfg.mode === 'lab' && !b.body) x = [-0.68, 0.68, 0][this.trials % 3]
@@ -2759,8 +2861,10 @@ function player(t, front, id, move, swing, flip, exhaust, hand, edge) {
   const skin = '#ffcd9e',
     shadow = '#ef9268'
   const swingAmt = swing ? Math.sin(swing.t * Math.PI) : 0
+  const lift = bob + swingAmt * 5
+  const lean = step * 0.055 + (swing?.back ? 1 : -1) * swingAmt * 0.14
   c.save()
-  oval(0, 0, 68, 12, '#64364c42')
+  oval(0, swing?.air || 0, 68, 12, '#64364c42')
   for (const s of [-1, 1]) {
     c.save()
     c.scale(s, 1)
@@ -2773,11 +2877,11 @@ function player(t, front, id, move, swing, flip, exhaust, hand, edge) {
     path('M23 -14L33 -9L41 -13L33 -12Z', color, null)
     c.restore()
   }
-  c.translate(0, bob + swingAmt * 5)
+  c.translate(0, lift)
   path('M-26 -65L27 -65L39 -35L8 -32L0 -41L-8 -32L-39 -35Z', '#1d3259')
   line([-29, -54], [-34, -38], '#fff', 3)
   line([29, -54], [34, -38], '#fff', 3)
-  c.rotate(step * 0.055 + (swing?.back ? 1 : -1) * swingAmt * 0.14)
+  c.rotate(lean)
   for (let s of [-1, 1]) {
     if ((front ? -1 : 1) === s) continue
     c.save()
@@ -2872,12 +2976,16 @@ function player(t, front, id, move, swing, flip, exhaust, hand, edge) {
     a = s * 0.86
   if (swing) {
     const f = Math.min(1, swing.t * 1.6),
-      w = 1 - Math.pow(swing.t, 2)
+      w = swing.weight
     const cut = !swing.attack
     const side = swing.back ? -1 : 1
-    a = mix(a, s * side * (1.25 + (cut ? 1 : -1) * f), w)
-    hx = mix(hx, swing.dx - Math.sin(a) * 32 - side * s * f * 44, w)
-    hy = mix(hy, swing.dy + Math.cos(a) * 32 + (cut ? 38 : -42) * f, w)
+    // Invert the torso animation before aiming the paddle center at the ball.
+    const x = swing.dx * Math.cos(lean) + (swing.dy - lift) * Math.sin(lean)
+    const y = (swing.dy - lift) * Math.cos(lean) - swing.dx * Math.sin(lean)
+    const angle = Math.atan2(x - s * 26, -y - 82)
+    a = mix(a, angle + side * s * (cut ? 1 : -1) * f, w)
+    hx = mix(hx, x - Math.sin(a) * 32 - side * s * f * 44, w)
+    hy = mix(hy, y + Math.cos(a) * 32 + (cut ? 38 : -42) * f, w)
   }
   // Bound the arm's reach during recovery, including a sprint after a wide save.
   const reach = Math.hypot(hx - 26 * s, hy + 82)
@@ -2901,7 +3009,7 @@ function player(t, front, id, move, swing, flip, exhaust, hand, edge) {
     '#fff',
     17,
   )
-  if (hand) a += hand * Math.PI * 2
+  if (hand && !swing) a += hand * Math.PI * 2
   racket(hx, hy, a, flip, edge)
   oval(hx, hy, 10, 10, skin, ink)
   c.restore()
@@ -3017,7 +3125,7 @@ function sceneEvent(g, type, arg) {
     const xy = ballProjector(g)(arg.from.x, arg.from.z, arg.from.y)
     swings[front ? 1 : 0] = {
       start: g.time,
-      xy,
+      point: arg.from,
       attack: b.offensive || (front && b.speed > 50),
       back: !!b.back,
     }
@@ -3032,8 +3140,13 @@ function sceneEvent(g, type, arg) {
     }
   }
   if (type === 'bounce') {
-    fx.push({ start: g.time, xy: surface(arg.x, arg.z), color: '#fff' })
+    const confirmed = g.phase === 'out' && arg.z < 0
+    fx.push({ start: g.time, xy: surface(arg.x, arg.z), confirmed, color: confirmed ? '#7affc5' : '#fff' })
     tone(600, 0.07, 0.061, 350)
+  }
+  if (type === 'net') {
+    fx.push({ start: g.time, xy: ballProjector(g)(arg.x, arg.z, arg.y), hit: true, color: '#ff9863' })
+    tone(230, 0.1, 0.07, 105, 'triangle')
   }
   if (type === 'toss') tone(340, 0.24, 0.034, 880, 'triangle')
   if (type === 'flip') tone(380, 0.13, 0.08, 1250, 'triangle')
@@ -3048,19 +3161,46 @@ function actor(g, front) {
   const sc = front ? (0.84 - g.botZ * 0.03) * (viewport.portrait ? 1.18 : 1) : playerScale(g.z)
   const { sx, sy } = courtCamera(g.z, g.d.motion)
   const heightScale = (sc * sx) / sy
-  const sw = swings[front ? 1 : 0]
-  const t = sw ? (g.time - sw.start) / 0.38 : 10
-  const swing =
-    t < 1
-      ? {
-          ...sw,
-          t,
-          dx: clamp((sw.xy[0] - x) / sc, -96, 96),
-          dy: clamp((sw.xy[1] - y) / heightScale, -148, -28),
-        }
-      : null
+  let sw = swings[front ? 1 : 0]
+  let t = sw ? (g.time - sw.start) / 0.38 : 10
+  let weight = 1 - t * t
+  let prep = 0
+  if (!front && g.phase === 'in' && t >= 1) {
+    const state = g.guide
+    const left = (state.at - g.f.t) * g.f.duration
+    if (!state.move && !state.late && left < 0.28 && (!state.only || state.key !== 'o')) {
+      const a = clamp(1 - left / 0.28, 0, 1)
+      t = 0
+      weight = a * a * (3 - 2 * a)
+      prep = g.queue ? clamp(left / 0.13, 0, 1) : 1
+      sw = { point: state.point, back: state.point.x < g.x, attack: g.f.ball.chance || g.f.ball.depth < 0.44 }
+    }
+  }
+  let swing = null,
+    stepX = 0,
+    stepY = 0
+  if (t < 1) {
+    const { x: bx, z, y: by } = sw.point
+    const [u, v] = ballProjector(g)(bx, z, by)
+    const dx = (u - x) / sc,
+      dy = (v - y) / heightScale
+    const shoulder = front ? -26 : 26
+    // Close long reaches with a side step or jump instead of stretching the arm.
+    const reach = Math.hypot(dx - shoulder, dy + 82)
+    const step = weight * Math.max(0, 1 - 106 / Math.max(reach, 1))
+    stepX = (dx - shoulder) * step
+    stepY = (dy + 82) * step
+    swing = {
+      ...sw,
+      t,
+      weight,
+      air: Math.max(0, -stepY),
+      dx: dx - stepX + (sw.back ? -1 : 1) * 35 * prep,
+      dy: dy - stepY + (sw.attack ? 1 : -1) * 28 * prep,
+    }
+  }
   c.save()
-  c.translate(x, y)
+  c.translate(x + stepX * sc, y + stepY * heightScale)
   c.scale(sc, heightScale)
   if (front && g.practice) machine()
   else
@@ -3087,21 +3227,35 @@ function targetRing(x, z, s, color, t) {
   oval(0, 0, 5, 5, color)
   c.restore()
 }
+// The camera scales the ball with the court. Only the ball's own depth and
+// screen format affect its world radius, never the player's stance.
+function ballRadius(z) {
+  return (14 + 2.5 * z) * (viewport.portrait ? 1.12 : 1)
+}
+function guideScale() {
+  const { w, h, portrait } = viewport
+  return portrait ? clamp(w / 545, 0.67, 1.25) : clamp(Math.min(w / 1100, h / 720), 0.62, 1.9)
+}
 // Preserve the full trajectory on narrow screens when the player and ball
 // are at opposite edges. Table coordinates are unchanged inside the sidelines.
 function ballProjector(g) {
   const { w, h, portrait } = viewport
   const { sx, sy, half, spacing, netY } = courtCamera(g.z ?? 1, g.d?.motion)
   const center = w / 2 + g.x * (spacing - half)
-  const margin = 22 * Math.max(sx, Math.min(0.5, viewport.w / 750))
+  const k = guideScale()
+  const margin = Math.max(22 * k, (ballRadius(2.7) + 12) * sx + 4 * k)
   const left = 640 + (margin - center) / sx,
     right = 640 + (w - margin - center) / sx
   const bottom = 341 + ((portrait ? 0.775 : 0.89) * h - margin - netY) / sy
   const soften = (t, hi, width) =>
     t <= hi - width ? t : hi - width + width * Math.tanh((t - hi + width) / width)
-  return (x, z, y = 0) => {
+  const leftWidth = clamp(surface(-1, 1)[0] - left, 1, 70)
+  const rightWidth = clamp(right - surface(1, 1)[0], 1, 70)
+  return (x, z, y = 0, shadow = false) => {
     const [u, v] = surface(x, z, y)
-    return [-soften(-soften(u, right, 70), -left, 70), soften(v, bottom, 75)]
+    const lift = shadow ? 0 : ((ballRadius(z) + 1) * sx) / sy
+    const px = -soften(-soften(u, right, rightWidth), -left, leftWidth)
+    return [px, soften(v - lift, bottom, 75)]
   }
 }
 function drawBall(g, f) {
@@ -3136,13 +3290,12 @@ function drawBall(g, f) {
     c.globalAlpha = 1
   }
   const [u, v] = project(x, z, y),
-    r = 11 + z * 2
-  oval(...project(x, z), r + 3, r * 0.48, '#03296266')
+    r = ballRadius(z)
+  if (y >= 0) oval(...project(x, z, 0, true), r + 3, r * 0.48, '#03296266')
   c.save()
   c.translate(u, v)
   const { sx, sy } = courtCamera(g.z ?? 1, g.d?.motion)
-  const ballScale = clamp((viewport.portrait ? 0.48 : viewport.h / 790) / sx, 1, 1.45)
-  c.scale(ballScale, (ballScale * sx) / sy)
+  c.scale(1, sx / sy)
   c.save()
   c.shadowColor = col
   c.shadowBlur = 13
@@ -3164,6 +3317,92 @@ function drawBall(g, f) {
     }
     c.restore()
   }
+  c.restore()
+}
+// The flat oval on the table marks a bounce. The upright reticle marks the
+// actual ball center at contact, from the same sample used for reach and timing.
+function guideLayout(g, s) {
+  const { w, h, portrait } = viewport
+  const { sx, sy, netY, spacing, half } = courtCamera(g.z, g.d.motion)
+  const { x, y, z } = s.point
+  const [u, v] = ballProjector(g)(x, z, y)
+  const cx = w / 2 + g.x * (spacing - half) + (u - 640) * sx
+  const cy = netY + (v - 341) * sy
+  const k = guideScale()
+  const radius = Math.max(18 * k, (ballRadius(z) + 12) * sx)
+  const width = 198 * k
+  const room = radius + width + 32 * k
+  const playerX = w / 2 + g.x * spacing
+  let side = g.f.land.x < 0 ? -1 : 1
+  if ((side < 0 ? cx : w - cx) < room) side *= -1
+  const px = clamp(cx + side * (radius + width / 2 + 24 * k), width / 2 + 6, w - width / 2 - 6)
+  const clearance = Math.abs(px - playerX) - width / 2 - 60 * playerScale(g.z) * sx
+  const offset = clamp(1 - clearance / (35 * k), 0, 1)
+  const py = clamp(cy + (4 - 70 * offset) * k, h * 0.28, h * (portrait ? 0.72 : 0.88) - 30 * k)
+  return { cx, cy, px, py, radius, side, k }
+}
+function guideText(g, s) {
+  if (g.notice && (s.early || g.tutorial)) return g.notice
+  if (s.move) return s.move[0]
+  if (s.late) return '已错过'
+  if (s.only) return s.key === 'i' ? '仅 I 爆挑' : '仅 O 救险'
+  if (g.queue) return '已备 ' + shots[g.queue.key]
+  if (g.tutorial && s.ready) {
+    if (g.lesson === 1 && !g.twiddled) return 'F 倒板'
+    return s.key.toUpperCase() + ' ' + shots[s.key]
+  }
+  if (g.drill === 4) return s.ready ? '判断旋转' : '看拖尾'
+  if (g.drill === 3) return 'O 放高球'
+  if (g.f.ball.chance) return s.ready ? 'L 反攻！' : '机会球'
+  if (g.f.ball.depth < 0.44) return s.ready ? 'I 爆挑！' : '短球'
+  return s.ready ? '击球！' : g.f.ball.label
+}
+function drawGuide(g, s, layout) {
+  const { cx, cy, px, py, radius, side, k } = layout
+  const color = s.late ? '#ff856f' : s.move || s.only ? '#ffcf51' : s.ready ? '#51ffb4' : '#fff'
+  const r = radius / k
+  c.save()
+  c.setTransform(viewport.dpr, 0, 0, viewport.dpr, 0, 0)
+  c.translate(cx, cy)
+  c.scale(k, k)
+  const dx = (px - cx) / k,
+    dy = (py - cy) / k
+  const edge = dx - side * 96
+  line([side * (r + 3), 0], [edge, dy], ink, 5)
+  line([side * (r + 3), 0], [edge, dy], color, 2.5)
+  // High-contrast segmented sights stay clear of the ball and its spin arrow.
+  if (s.early) {
+    line([-5, 0], [5, 0], ink, 4)
+    line([0, -5], [0, 5], ink, 4)
+    line([-5, 0], [5, 0], color, 2)
+    line([0, -5], [0, 5], color, 2)
+  }
+  c.save()
+  for (let i = 0; i < 4; i++) {
+    c.rotate(Math.PI / 2)
+    for (const [width, stroke] of [
+      [7, ink],
+      [4, color],
+    ]) {
+      c.beginPath()
+      c.arc(0, 0, r, -0.56, 0.56)
+      c.lineWidth = width
+      c.strokeStyle = stroke
+      c.stroke()
+    }
+  }
+  c.restore()
+  c.translate(dx, dy)
+  rect(-99, -26, 198, 55, 15, '#102b50f7', color, 2.7)
+  label('回球点', -63, -6, 16, '#daebff', null)
+  line([-30, -16], [-30, 4], '#8fb7db97', 2)
+  const hint = guideText(g, s)
+  label(hint, 34, -6, Math.min(21, 116 / hint.length), color, null)
+  const x = (t) => -84 + 168 * clamp(t / s.end, 0, 1)
+  rect(-84, 11, 168, 7, 3, '#49627e')
+  rect(x(s.open), 11, x(s.close) - x(s.open), 7, 3, s.move || s.only ? '#ffcf51' : '#3de99f')
+  line([x(s.at), 9], [x(s.at), 20], '#fff', 2)
+  oval(x(g.f.t), 14.5, 6, 6, s.late ? '#ff704e' : '#fff', ink, 1.8)
   c.restore()
 }
 function renderGame(g) {
@@ -3189,10 +3428,17 @@ function renderGame(g) {
   }
   c.save()
   const { sx, sy, netY, half, spacing } = courtCamera(g.z, g.d.motion)
-  c.translate(w / 2 + g.x * (spacing - half), netY)
+  const origin = w / 2 + g.x * (spacing - half)
+  const guide = g.phase === 'in' ? g.guide : null
+  const layout = guide && guideLayout(g, guide)
+  c.translate(origin, netY)
   c.scale(sx, sy)
   c.translate(-640, -341)
-  if (g.time < shake) c.translate(Math.sin(g.time * 267) * 5, Math.sin(g.time * 233) * 5)
+  if (g.time < shake) {
+    const elapsed = g.time - shake + 0.15
+    const strength = 5 * (1 - elapsed / 0.15)
+    c.translate(Math.sin(elapsed * 267) * strength, Math.sin(elapsed * 233) * strength)
+  }
   c.lineJoin = 'round'
   c.lineCap = 'round'
   for (const dir of [-1, 1]) {
@@ -3210,10 +3456,15 @@ function renderGame(g) {
     line([640 - span, y], [640 + span, y], i === g.zone ? '#fffbe1cc' : '#fff6dc80', 2.6)
     c.setLineDash([])
     const tagX = 640 - span - ((50 / sx) * viewport.h) / 720
+    const tagLeft = origin + (tagX - 640) * sx
+    const tagY = netY + (y - 341) * sy
     if (
       !portrait &&
-      w / 2 + g.x * (spacing - half) + (tagX - 640) * sx > h * 0.054 &&
-      y < 341 + (h * 0.879 - netY) / sy
+      tagLeft > h * 0.054 &&
+      tagY < h * 0.879 &&
+      (!layout ||
+        Math.abs(tagLeft - layout.px) > 103 * layout.k + h * 0.044 ||
+        Math.abs(tagY - layout.py) > 32 * layout.k + h * 0.02)
     ) {
       c.save()
       c.translate(tagX, y)
@@ -3238,14 +3489,14 @@ function renderGame(g) {
     rect(x - 93, y - 20, 186, 40, 14, g.stunned ? '#be2942' : '#092750ed', 'white', 2)
     label(g.feedback, x, y, 21, '#fff49f', null)
   }
-  if (g.drill === 1) targetRing(g.target, 0.86, 46, '#ffdc22', g.time)
-  else if (g.aim) targetRing(g.aim * 0.78, 0.8, 32, '#fff799', g.time)
+  if (g.drill === 1) targetRing(g.target, -0.86, 46, '#ffdc22', g.time)
+  else if (g.aim && ['ready', 'toss', 'in'].includes(g.phase))
+    targetRing(g.aim * 0.78, -0.8, 32, '#fff799', g.time)
   net()
   const f = g.f
-  if (f && g.phase === 'in' && f.t < f.bounce + 0.09)
-    targetRing(f.land.x, f.land.z, 34, f.ball.chance ? '#ffdf23' : '#9cffff', g.time)
+  if (f && g.phase === 'in' && f.t < f.bounce + 0.09) targetRing(f.land.x, f.land.z, 30, '#9cffff', g.time)
   actor(g, false)
-  if (g.phase !== 'point' && g.phase !== 'over') drawBall(g, f)
+  if (guide) drawGuide(g, guide, layout)
   fx = fx.filter((e) => g.time - e.start < 0.34)
   for (const e of fx) {
     const t = (g.time - e.start) / 0.34
@@ -3254,6 +3505,17 @@ function renderGame(g) {
     c.globalAlpha = 1 - t
     if (!e.hit) c.scale(1, 0.4)
     oval(0, 0, 10 + 42 * t, 10 + 42 * t, null, e.color, 5 - t * 4)
+    if (e.confirmed) {
+      c.scale(1, 2.5)
+      c.translate(e.xy[0] < 640 ? 32 : -32, 14)
+      for (const [color, width] of [
+        [ink, 9],
+        [e.color, 5],
+      ]) {
+        line([-10, -21], [-2, -13], color, width)
+        line([-2, -13], [14, -31], color, width)
+      }
+    }
     if (e.hit && g.d.motion)
       for (let j = 0; j < 11; j++) {
         c.rotate((2 * Math.PI) / 11)
@@ -3262,41 +3524,9 @@ function renderGame(g) {
       }
     c.restore()
   }
-  if (g.phase === 'in') {
-    const left = g.inputAt - f.t,
-      win = g.window
-    const ready = left <= win && left >= -win
-    const hint =
-      g.notice ||
-      (g.tutorial && ready
-        ? g.lesson === 1 && !g.twiddled
-          ? 'F 倒板'
-          : lessons[g.lesson][1].toUpperCase() + ' ' + shots[lessons[g.lesson][1]]
-        : g.queue
-          ? '已准备 · ' + shots[g.queue.key]
-          : f.ball.depth < 0.44 && g.zone !== 0
-            ? '↑ 冲到近台'
-            : f.ball.chance
-              ? '机会球！反攻'
-              : g.drill === 4
-                ? ready
-                  ? '判断旋转！'
-                  : '看球的拖尾'
-                : ready
-                  ? '击球！'
-                  : f.ball.depth < 0.44
-                    ? '短球 · 爆挑'
-                    : f.ball.label)
-    const width = 220
-    const edge = viewport.w / (2 * sx) - 118
-    const bias = (g.x * (spacing - half)) / sx
-    const center = clamp(f.land.x >= 0 ? 449 : 831, 640 - edge - bias, 640 + edge - bias)
-    const y = 382
-    rect(center - width / 2, y - 24, width, 55, 16, ready ? '#ffe344' : '#0b234be8', 'white', 2)
-    label(hint, center, y - 2, Math.min(23, 198 / hint.length), ready ? ink : 'white', null)
-    rect(center - 91, y + 16, 182, 7, 4, '#435476')
-    rect(center + 91 - win * 280, y + 16, win * 280, 7, 4, '#58eda9')
-    oval(center + 91 - clamp(left + win, 0, 1.3) * 140, y + 19, 6, 6, 'white', ink, 1.5)
+  if (g.phase === 'fault') {
+    const netBall = f.ball.fault === 'net'
+    if (f.t >= (netBall ? netImpact : 0.8)) label(netBall ? '对手下网' : '对手出界', 640, 386, 24, '#ffdf40')
   } else if (g.phase === 'out') {
     label(
       (f.ball.twiddle ? '倒板 · ' : '') + f.ball.label,
@@ -3312,6 +3542,8 @@ function renderGame(g) {
   } else if (g.phase === 'ready' && g.drill === 2) {
     label(g.twiddled ? '已倒板' : 'F 倒板', 640, 230, 26, '#ffe94a')
   }
+  // Stroke names and impact effects should never hide the ball in flight.
+  if (g.phase !== 'point' && g.phase !== 'over') drawBall(g, f)
   c.restore()
 }
 
@@ -3594,8 +3826,8 @@ const pages = {
   help: () =>
     segment(['新手入门', '进阶手法', '规则与养成'], page, 'page') +
     [
-      `<h3>先削出机会，再反攻</h3><p>按空格或点发球。来球时看落点，等提示变黄再击球。提前少许按下也能预备挥拍。默认开启辅助追球。</p>
- <div class="guide"><kbd>J / K</kbd>交替加转削和不转削，降低对手节奏。<kbd>F</kbd>倒板交换正反手胶皮，再次倒板可复原。<kbd>L</kbd>抓住半高机会球反攻，普通球强攻有失误风险。<kbd>I</kbd>短球上近台，抓高点反手爆挑。<kbd>WASD</kbd>前后左右移动。触屏可在场内按住拖动跑位。<kbd>← / →</kbd>瞄准左、右大角，↓ 回到自动落点。<kbd>Esc</kbd>暂停或返回。</div>`,
+      `<h3>看回球点，变绿就挥拍</h3><p>按空格或点发球。台面蓝圈是来球落点，空中准星是回球点。白点进入绿区就能按键，细白线是最佳时机。黄色提示需要跑位或用指定手法。回球落上对方球台会亮绿勾。</p>
+ <div class="guide"><kbd>J / K</kbd>交替加转削和不转削，降低对手节奏。<kbd>F</kbd>倒板交换正反手胶皮，再次倒板可复原。<kbd>L</kbd>抓半高机会球反攻。强攻普通球容易被对手反击。<kbd>I</kbd>短球上近台，抓高点反手爆挑。<kbd>WASD</kbd>前后左右移动。触屏可在场内按住拖动跑位。<kbd>← / →</kbd>瞄准左、右大角，↓ 回到自动落点。<kbd>Esc</kbd>暂停或返回。</div>`,
       `<h3>发球、控制与救险</h3><div class="guide"><kbd>J K L U</kbd>发球前可倒板。依次为侧下、不转、急长、侧上。<kbd>U</kbd>中远台放短，近台反胶摆短、颗粒磕球。<kbd>H</kbd>兜拐侧削，配合瞄准改变侧旋。<kbd>O</kbd>极限放高球，扩大扑救范围并恢复重心。<kbd>Y N M</kbd>近台拱长或劈长、侧撇、刮打。<kbd>P V B</kbd>高吊过渡、侧身抢攻、反手快撕或弹击。</div>
  <p>球在身体右侧默认用正手，左侧用反手。近台 J 快削，远台 J 可借强上旋削出更转的下旋。触控点「更多」切换手法。</p>`,
       `<h3>11 分制 · 净胜两分</h3><p>每两分交换发球，10 平后每分交换。削球内战一局有效相持达 90 秒且双方总分不足 18 分时，从下一分开始轮换发球。接发方完成 13 次回击即得分。</p>
@@ -3885,8 +4117,9 @@ function resume() {
 function bar(name, value, color) {
   return `<div class="meter">${name}<span><i style="width:${clamp(value, 0, 100)}%;background:${color}"></i></span></div>`
 }
-function labMetrics(f) {
+function labMetrics(f, compact) {
   if (!f) return '<small>回球后显示测量数据</small>'
+  if (compact) return `<b>${f.ball.spin} RPM</b><div>${f.ball.speed} km/h</div>`
   let d = '',
     side = ''
   for (let i = 0; i <= 50; i++) {
@@ -3942,17 +4175,26 @@ function ui(g) {
   }
   if (lastHUD !== key) {
     lastHUD = key
+    const pointText = practice
+      ? g.winner
+        ? g.f?.dir === -1
+          ? '未达标'
+          : '漏接'
+        : '命中！'
+      : g.winner
+        ? '对手得分'
+        : '得分！'
     hud.innerHTML = `<div class="hudtop">
    <div class="side me"><b>${data.name}${!g.server && !practice && !g.tutorial ? ' <i class="serveDot"></i>' : ''}</b>${bar('体力', g.stamina, '#4dea9d')}${bar('重心', g.balance, '#6fcfff')}</div>
    <div class="score">${practice ? `<strong>${g.success} / ${g.drill >= 0 ? 8 : g.trials}</strong>` : `<span>${g.sets[0]}</span><strong>${me}</strong><em>:</em><strong>${opp}</strong><span>${g.sets[1]}</span>`}<small>${title}</small></div>
    <div class="side rival"><b>${practice ? '发球机' : r[0]}${g.server && !practice && !g.tutorial ? ' <i class="serveDot"></i>' : ''}</b>${practice ? '<small>' + (g.drill >= 0 ? '第 ' + (g.trials + 1) + ' 球' : '自由练习') + '</small>' : bar('体力', g.aiStamina, '#4dea9d') + bar('节奏', g.rhythm, '#ffcf38')}</div>
    </div>
    <div class="gameTools">${round('pause', 'pause', '暂停')}${round('help', 'gamehelp', '操作指南')}</div>
-   ${g.cfg.mode === 'lab' ? '<div class="readout">' + labMetrics(labData) + '</div>' : ''}
+   ${g.cfg.mode === 'lab' ? '<div class="readout' + (inPlay ? ' compact' : '') + '">' + labMetrics(labData, inPlay) + '</div>' : ''}
    <div class="loadout"><span>${['近台', '中台', '远台'][g.zone]}</span><i class="${g.flip ? 'black' : ''}"></i>正 ${gear[data.kit[g.flip ? 2 : 1]][5]}　反 ${gear[data.kit[g.flip ? 1 : 2]][5]}</div>
    ${ready ? `<div class="ready">${btn((g.tutorial ? '开始教学' : g.server ? (practice ? (g.drill < 0 ? '开始供球' : '开始训练') : '准备接发') : '发球') + ' <kbd>空格</kbd>', 'key: ', 'block primary serve')}<small>${g.tutorial ? '球会在击球点等你，跟着提示挥拍' : practice ? (g.drill === -1 ? '点击开始连续供球' : task(g)) : g.server ? '对手发球，点击准备' : '我方发球，可在下方选择手法'}</small></div>` : ''}
    ${g.tutorial && inPlay ? `<div class="lesson">${lessons[g.lesson][3]}</div>` : ''}
-   ${point ? `<div class="point ${g.winner ? 'lose' : ''}"><b>${practice ? (g.winner ? '未命中' : '命中！') : g.winner ? '对手得分' : '得分！'}</b><small>${g.reason}</small></div>` : ''}`
+   ${point ? `<div class="point ${g.winner ? 'lose' : ''}"><b>${pointText}</b><small>${g.reason}</small></div>` : ''}`
   }
   const state = [
     ready,
@@ -3976,9 +4218,7 @@ function ui(g) {
     controls.className =
       (g.tutorial && inPlay
         ? 'learn learn-' + (g.lesson === 1 && !g.twiddled ? 'f' : lessons[g.lesson][1]) + ' '
-        : '') +
-      (inPlay && g.f.ball.chance ? 'chance' : inPlay && g.f.ball.depth < 0.44 ? 'short' : '') +
-      (more ? ' more' : '')
+        : '') + (more ? ' more' : '')
     controls.innerHTML = `<div class="movePad">${[
       ['w', '↑'],
       ['a', '←'],
@@ -3992,6 +4232,11 @@ function ui(g) {
     .map(([k, s]) => actionBtn(k, s))
     .join('')}${!ready || g.server ? btn(more ? '收起' : '更多', 'more', 'action') : ''}</div>`
   }
+  const cue = inPlay && g.guide
+  controls.classList.toggle('chance', !!(cue.ready && !cue.only && g.f.ball.chance))
+  controls.classList.toggle('short', !!(cue.ready && cue.key !== 'o' && g.f.ball.depth < 0.44))
+  controls.classList.toggle('away', inPlay && g.zone !== 0)
+  controls.classList.toggle('saveLob', !!(cue.ready && cue.key === 'o'))
 }
 function doAction(a) {
   const [op, arg] = a.split(':'),

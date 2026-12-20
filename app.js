@@ -275,8 +275,8 @@ const pages = {
   help: () =>
     segment(['新手入门', '进阶手法', '规则与养成'], page, 'page') +
     [
-      `<h3>先削出机会，再反攻</h3><p>按空格或点发球。来球时看落点，等提示变黄再击球。提前少许按下也能预备挥拍。默认开启辅助追球。</p>
- <div class="guide"><kbd>J / K</kbd>交替加转削和不转削，降低对手节奏。<kbd>F</kbd>倒板交换正反手胶皮，再次倒板可复原。<kbd>L</kbd>抓住半高机会球反攻，普通球强攻有失误风险。<kbd>I</kbd>短球上近台，抓高点反手爆挑。<kbd>WASD</kbd>前后左右移动。触屏可在场内按住拖动跑位。<kbd>← / →</kbd>瞄准左、右大角，↓ 回到自动落点。<kbd>Esc</kbd>暂停或返回。</div>`,
+      `<h3>看回球点，变绿就挥拍</h3><p>按空格或点发球。台面蓝圈是来球落点，空中准星是回球点。白点进入绿区就能按键，细白线是最佳时机。黄色提示需要跑位或用指定手法。回球落上对方球台会亮绿勾。</p>
+ <div class="guide"><kbd>J / K</kbd>交替加转削和不转削，降低对手节奏。<kbd>F</kbd>倒板交换正反手胶皮，再次倒板可复原。<kbd>L</kbd>抓半高机会球反攻。强攻普通球容易被对手反击。<kbd>I</kbd>短球上近台，抓高点反手爆挑。<kbd>WASD</kbd>前后左右移动。触屏可在场内按住拖动跑位。<kbd>← / →</kbd>瞄准左、右大角，↓ 回到自动落点。<kbd>Esc</kbd>暂停或返回。</div>`,
       `<h3>发球、控制与救险</h3><div class="guide"><kbd>J K L U</kbd>发球前可倒板。依次为侧下、不转、急长、侧上。<kbd>U</kbd>中远台放短，近台反胶摆短、颗粒磕球。<kbd>H</kbd>兜拐侧削，配合瞄准改变侧旋。<kbd>O</kbd>极限放高球，扩大扑救范围并恢复重心。<kbd>Y N M</kbd>近台拱长或劈长、侧撇、刮打。<kbd>P V B</kbd>高吊过渡、侧身抢攻、反手快撕或弹击。</div>
  <p>球在身体右侧默认用正手，左侧用反手。近台 J 快削，远台 J 可借强上旋削出更转的下旋。触控点「更多」切换手法。</p>`,
       `<h3>11 分制 · 净胜两分</h3><p>每两分交换发球，10 平后每分交换。削球内战一局有效相持达 90 秒且双方总分不足 18 分时，从下一分开始轮换发球。接发方完成 13 次回击即得分。</p>
@@ -566,8 +566,9 @@ function resume() {
 function bar(name, value, color) {
   return `<div class="meter">${name}<span><i style="width:${clamp(value, 0, 100)}%;background:${color}"></i></span></div>`
 }
-function labMetrics(f) {
+function labMetrics(f, compact) {
   if (!f) return '<small>回球后显示测量数据</small>'
+  if (compact) return `<b>${f.ball.spin} RPM</b><div>${f.ball.speed} km/h</div>`
   let d = '',
     side = ''
   for (let i = 0; i <= 50; i++) {
@@ -623,17 +624,26 @@ function ui(g) {
   }
   if (lastHUD !== key) {
     lastHUD = key
+    const pointText = practice
+      ? g.winner
+        ? g.f?.dir === -1
+          ? '未达标'
+          : '漏接'
+        : '命中！'
+      : g.winner
+        ? '对手得分'
+        : '得分！'
     hud.innerHTML = `<div class="hudtop">
    <div class="side me"><b>${data.name}${!g.server && !practice && !g.tutorial ? ' <i class="serveDot"></i>' : ''}</b>${bar('体力', g.stamina, '#4dea9d')}${bar('重心', g.balance, '#6fcfff')}</div>
    <div class="score">${practice ? `<strong>${g.success} / ${g.drill >= 0 ? 8 : g.trials}</strong>` : `<span>${g.sets[0]}</span><strong>${me}</strong><em>:</em><strong>${opp}</strong><span>${g.sets[1]}</span>`}<small>${title}</small></div>
    <div class="side rival"><b>${practice ? '发球机' : r[0]}${g.server && !practice && !g.tutorial ? ' <i class="serveDot"></i>' : ''}</b>${practice ? '<small>' + (g.drill >= 0 ? '第 ' + (g.trials + 1) + ' 球' : '自由练习') + '</small>' : bar('体力', g.aiStamina, '#4dea9d') + bar('节奏', g.rhythm, '#ffcf38')}</div>
    </div>
    <div class="gameTools">${round('pause', 'pause', '暂停')}${round('help', 'gamehelp', '操作指南')}</div>
-   ${g.cfg.mode === 'lab' ? '<div class="readout">' + labMetrics(labData) + '</div>' : ''}
+   ${g.cfg.mode === 'lab' ? '<div class="readout' + (inPlay ? ' compact' : '') + '">' + labMetrics(labData, inPlay) + '</div>' : ''}
    <div class="loadout"><span>${['近台', '中台', '远台'][g.zone]}</span><i class="${g.flip ? 'black' : ''}"></i>正 ${gear[data.kit[g.flip ? 2 : 1]][5]}　反 ${gear[data.kit[g.flip ? 1 : 2]][5]}</div>
    ${ready ? `<div class="ready">${btn((g.tutorial ? '开始教学' : g.server ? (practice ? (g.drill < 0 ? '开始供球' : '开始训练') : '准备接发') : '发球') + ' <kbd>空格</kbd>', 'key: ', 'block primary serve')}<small>${g.tutorial ? '球会在击球点等你，跟着提示挥拍' : practice ? (g.drill === -1 ? '点击开始连续供球' : task(g)) : g.server ? '对手发球，点击准备' : '我方发球，可在下方选择手法'}</small></div>` : ''}
    ${g.tutorial && inPlay ? `<div class="lesson">${lessons[g.lesson][3]}</div>` : ''}
-   ${point ? `<div class="point ${g.winner ? 'lose' : ''}"><b>${practice ? (g.winner ? '未命中' : '命中！') : g.winner ? '对手得分' : '得分！'}</b><small>${g.reason}</small></div>` : ''}`
+   ${point ? `<div class="point ${g.winner ? 'lose' : ''}"><b>${pointText}</b><small>${g.reason}</small></div>` : ''}`
   }
   const state = [
     ready,
@@ -657,9 +667,7 @@ function ui(g) {
     controls.className =
       (g.tutorial && inPlay
         ? 'learn learn-' + (g.lesson === 1 && !g.twiddled ? 'f' : lessons[g.lesson][1]) + ' '
-        : '') +
-      (inPlay && g.f.ball.chance ? 'chance' : inPlay && g.f.ball.depth < 0.44 ? 'short' : '') +
-      (more ? ' more' : '')
+        : '') + (more ? ' more' : '')
     controls.innerHTML = `<div class="movePad">${[
       ['w', '↑'],
       ['a', '←'],
@@ -673,6 +681,11 @@ function ui(g) {
     .map(([k, s]) => actionBtn(k, s))
     .join('')}${!ready || g.server ? btn(more ? '收起' : '更多', 'more', 'action') : ''}</div>`
   }
+  const cue = inPlay && g.guide
+  controls.classList.toggle('chance', !!(cue.ready && !cue.only && g.f.ball.chance))
+  controls.classList.toggle('short', !!(cue.ready && cue.key !== 'o' && g.f.ball.depth < 0.44))
+  controls.classList.toggle('away', inPlay && g.zone !== 0)
+  controls.classList.toggle('saveLob', !!(cue.ready && cue.key === 'o'))
 }
 function doAction(a) {
   const [op, arg] = a.split(':'),
