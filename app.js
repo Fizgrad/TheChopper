@@ -1,0 +1,990 @@
+'use strict'
+const $ = (s) => document.querySelector(s)
+const home = $('#home'),
+  play = $('#play'),
+  modal = $('#modal')
+let game = null,
+  toastTimer,
+  ctxAudio
+function tone(freq = 600, duration = 0.065, vol = 0.05, end = freq, type = 'sine', delay = 0) {
+  if (!data.sound || !window.AudioContext) return
+  ctxAudio ??= new AudioContext()
+  if (ctxAudio.state === 'suspended') ctxAudio.resume()
+  const t = ctxAudio.currentTime + delay,
+    o = ctxAudio.createOscillator(),
+    v = ctxAudio.createGain()
+  o.type = type
+  o.frequency.setValueAtTime(freq, t)
+  o.frequency.exponentialRampToValueAtTime(end, t + duration)
+  v.gain.setValueAtTime(vol, t)
+  v.gain.exponentialRampToValueAtTime(0.0001, t + duration)
+  o.connect(v)
+  v.connect(ctxAudio.destination)
+  o.start(t)
+  o.stop(t + duration)
+}
+function toast(s) {
+  const el = $('#toast')
+  el.textContent = s
+  el.classList.add('on')
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => el.classList.remove('on'), 2300)
+}
+function btn(label, action, cls = '', attr = '') {
+  return `<button class="${cls}" data-do="${action}" ${attr}>${label}</button>`
+}
+function round(id, a, label) {
+  return btn(icon(id), a, 'round', `aria-label="${label}" title="${label}"`)
+}
+function money() {
+  return `<span class="money">${icon('coin')}${data.coins.toLocaleString('en-US')}</span>`
+}
+function renderHome() {
+  home.innerHTML = `<div class="sky"></div><div class="glints">${Array.from({ length: 12 }, (_, i) => `<i style="left:${(i * 37 + 45) % 100}%;top:${(i * 53 + 57) % 96}%;animation-delay:-${i * 0.42}s"></i>`).join('')}</div>
+ <header>${btn(`<span class="avatar"></span><span class="info"><strong>${data.name}</strong><em>Lv.${level()}</em><span class="track"><b style="width:${data.xp % 100}%"></b></span></span>`, 'profile', 'profile')}
+ <aside>${money()}${round(data.sound ? 'sound' : 'muted', 'sound', '音效')}${round('gear', 'settings', '设置')}${round('help', 'help', '玩法说明')}</aside></header>
+ ${logo()}
+ <nav>${[
+   ['cup', '生涯模式', 'career'],
+   ['bat', '快速对战', 'quick'],
+   ['target', '残局挑战', 'challenges'],
+   ['lab', '试拍实验室', 'lab'],
+ ]
+   .map(([id, n, a]) => btn(`${icon(id)}<strong>${n}</strong>${icon('arrow')}`, a, 'mode'))
+   .join('')}</nav>
+ <footer>${[
+   ['skill', '技能树', 'skills'],
+   ['bag', '器材坊', 'shop'],
+   ['book', '图鉴', 'book'],
+ ]
+   .map(([id, n, a]) =>
+     btn(
+       `${icon(id)}<strong>${n}</strong>${a === 'skills' && data.sp ? '<i class="dot"></i>' : ''}`,
+       a,
+       'shortcut',
+     ),
+   )
+   .join('')}</footer>`
+}
+renderHome()
+let screen = '',
+  previous = [],
+  quick = { ai: 0, diff: 0, games: 1, venue: 0 },
+  feed = 0,
+  part = 0,
+  tab = 0,
+  selected = 0,
+  angle = -13,
+  zoom = 1,
+  page = 0
+let paused = false,
+  lastTime = 0,
+  raf = 0,
+  lastHUD = '',
+  lastControls = '',
+  outcome = null
+const block = (n, a, p = false, disabled = false) =>
+  btn(n, a, 'block' + (p ? ' primary' : ''), disabled ? 'disabled' : '')
+const row = (...items) => '<div class="row">' + items.join('') + '</div>'
+const segment = (items, active, key) =>
+  '<div class="seg">' +
+  items.map((s, i) => btn(s, key + ':' + i, active === i ? 'active' : '')).join('') +
+  '</div>'
+let pendingSave = null
+const titles = {
+  restore: '导入存档',
+  career: '生涯模式',
+  quick: '快速对战',
+  challenges: '残局挑战',
+  lab: '试拍实验室',
+  skills: '技能树',
+  shop: '器材坊',
+  book: '器材图鉴',
+  profile: '球员档案',
+  settings: '游戏设置',
+  help: '玩法说明',
+  train: '专项训练',
+  pause: '暂停',
+  result: '赛后总结',
+  confirm: '结束对局',
+  sponsor: '赞助合约',
+}
+function show(id, replace = false) {
+  if (!replace && screen && id !== screen) previous.push(screen)
+  screen = id
+  modal.hidden = false
+  modal.innerHTML = `<section role="dialog" aria-modal="true" aria-label="${titles[id]}"><div class="bar"><h2>${titles[id]}</h2>${['shop', 'career', 'profile'].includes(id) ? money() : ''}${round('close', id === 'result' ? 'home' : 'back', previous.length ? '返回' : '关闭')}</div><div class="body">${pages[id]()}</div></section>`
+  const portrait = modal.querySelector('[data-rival]')
+  if (portrait) {
+    const saveCtx = c
+    c = portrait.getContext('2d')
+    c.translate(130, 400)
+    c.scale(2.14, 2.14)
+    c.lineJoin = 'round'
+    c.lineCap = 'round'
+    player(2, true, +portrait.dataset.rival, false, null, false, false, 0, false)
+    c = saveCtx
+  }
+}
+function back() {
+  if (previous.length) {
+    show(previous.pop(), true)
+    return
+  }
+  if (game && screen !== 'result') {
+    resume()
+    return
+  }
+  leave()
+}
+function hide() {
+  modal.hidden = true
+  screen = ''
+  previous = []
+  modal.innerHTML = ''
+}
+function leave() {
+  cancelAnimationFrame(raf)
+  game = null
+  paused = false
+  hide()
+  play.hidden = true
+  home.hidden = false
+  renderHome()
+}
+function refresh() {
+  const scroll = $('.body')?.scrollTop
+  save()
+  show(screen, true)
+  if (scroll) $('.body').scrollTop = scroll
+}
+function scout(i) {
+  const [name, type, desc, color] = rivals[i]
+  return `<article class="scout" style="--rival:${color}"><div class="portrait"><canvas width="260" height="260" data-rival="${i}"></canvas></div>
+ <div><h3>${name} <small>${type}</small></h3><p>${desc}</p></div></article>`
+}
+function kitLine() {
+  const [a, b, c] = data.kit
+  return btn(
+    icon('bat') + `<span>${gear[a][0]}　正手 ${gear[b][5]} · 反手 ${gear[c][5]}</span>` + icon('arrow'),
+    'shop',
+    'kit',
+  )
+}
+function listing(id, t, d, a, info = '') {
+  return btn(icon(id) + `<span><b>${t}</b><small>${d}</small></span>${info}` + icon('arrow'), a, 'list')
+}
+const pages = {
+  restore:
+    () => `<h3>${pendingSave.name} · Lv.${1 + Math.floor(pendingSave.xp / 100)}</h3><p>第 ${pendingSave.season} 赛季 · ${stages[pendingSave.stage]} · ${pendingSave.owned.length} 件器材</p>
+ <p class="tip">确认导入会替换当前进度。保留原进度请先导出备份。</p>${row(block('取消', 'back'), block('确认替换', 'applySave', true))}`,
+  quick: () => `<div class="caption">选择对手</div>${segment(
+    rivals.map((i) => i[0]),
+    quick.ai,
+    'ai',
+  )}${scout(quick.ai)}
+ <div class="split"><div><div class="caption">难度</div>${segment(levels, quick.diff, 'diff')}</div><div><div class="caption">赛制 · 每局 11 分</div>${segment(['单局', '三局', '五局', '七局'], (quick.games - 1) / 2, 'games')}</div></div>
+ <div class="venue"><span>场地</span>${segment(['海风天台', '阳光体育馆', '星耀主场'], quick.venue, 'venue')}</div>
+ ${kitLine()}${row(block('入门教学', 'tutorial'), block('开始对战', 'start:quick', true))}`,
+  career: () => {
+    const s = data.stage
+    return `<div class="season">第 ${data.season} 赛季　 第 ${data.week} 周 <span>精力　${'◆'.repeat(data.energy)}${'◇'.repeat(3 - data.energy)}</span></div>
+ <div class="steps">${stages.map((n, i) => `<span class="${i === s ? 'current' : ''}">${i < s ? '✓ ' : ''}${n}</span>`).join('')}</div>
+ ${scout(ladder[s])}
+ <p class="tip">首胜奖励　${gear[drops[s]][0]}　·　世界排名 #${rank()}</p>
+ ${kitLine()}
+ ${row(block('赞助合约', 'sponsor'), block('专项训练', 'train'), block('参加比赛', 'start:career', true))}
+ <small>训练消耗 1 点精力，比赛消耗 2 点。精力不足时自动进入下一周。</small>`
+  },
+  sponsor: () =>
+    `<p>签约后，每次生涯正赛获胜都能获得额外奖金。</p>${[
+      ['海湾球馆', 501, 60],
+      ['逐浪体育', 301, 130],
+      ['极旋工坊', 101, 250],
+    ]
+      .map(([n, r, b], i) =>
+        listing(
+          'coin',
+          n,
+          `排名前 ${r} · 胜场奖金 +${b}`,
+          'sign:' + (i + 1),
+          data.contract === i + 1 ? '已签约' : rank() <= r ? '签约' : '未解锁',
+        ),
+      )
+      .join('')}`,
+  challenges: () =>
+    challenges
+      .map(([n, d], i) =>
+        listing(
+          ['target', 'cup', 'skill'][i],
+          n,
+          d,
+          'challenge:' + i,
+          data.clears.includes(i) ? '已通关' : '',
+        ),
+      )
+      .join(''),
+  train: () =>
+    drills
+      .map(([n, d], i) =>
+        listing(['skill', 'target', 'bat', 'cup', 'book'][i], n, d, 'drill:' + i, data.best[i] + '/8'),
+      )
+      .join(''),
+  lab: () => `<div class="intro">${icon('lab')}<div><h3>发球机试拍</h3><p>无限来球，实时测量旋转、球速和落台轨迹。暂停后可重新配拍。</p></div></div>
+ <div class="caption">来球类型</div>${segment(['爆冲', '高吊', '下旋短球', '不转快球', '追身球'], feed, 'feed')}
+ ${kitLine()}${row(block('开始试拍', 'start:lab', true))}`,
+  profile:
+    () => `<div class="intro"><span class="avatar"></span><div><h3>${data.name}　Lv.${level()}</h3><p>${sets[data.title][4]}　·　经验 ${data.xp % 100} / 100</p></div></div>
+ <div class="metrics">${[
+   ['世界排名', '#' + rank()],
+   ['比赛场次', data.matches],
+   ['获胜场次', data.wins],
+   ['总冠军', data.season - 1],
+ ]
+   .map(([k, v]) => `<span>${k}<b>${v}</b></span>`)
+   .join('')}</div>
+ <label>球员昵称　<input id="name" maxlength="6" placeholder="输入 1 至 6 个字"></label>
+ ${row(block('技能树', 'skills'), block('保存昵称', 'rename', true))}
+ ${row(block('导出存档', 'download'), block('导入存档', 'upload'))}
+ <input type="file" id="backup" accept=".json,application/json" hidden>
+ <small>本地自动保存。移动游戏文件或更换浏览器前，建议导出一份存档。</small>
+ <div class="caption">比赛成就 · 解锁球拍贴纸</div>
+ ${achievements.map(([name, desc, color], i) => listing('cup', name, desc, 'sticker:' + i, data.medals.includes(i) ? (data.sticker === i ? '使用中' : color) : '未解锁')).join('')}`,
+  skills: () => `<p class="tip">可用技能点　${data.sp}　·　每 100 经验获得 1 点，2 / 4 级解锁特技</p>
+ ${skills
+   .map(
+     (
+       [n, d, a, b],
+       i,
+     ) => `<div class="skillrow"><div><b>${n}　<span class="lv">${'◆'.repeat(data.skills[i])}${'◇'.repeat(4 - data.skills[i])}</span></b><small>${d}</small>
+ <small><span class="${data.skills[i] >= 2 ? 'learned' : ''}">Lv.2 ${a}</span>　<span class="${data.skills[i] >= 4 ? 'learned' : ''}">Lv.4 ${b}</span></small></div>${block(data.skills[i] === 4 ? '满级' : '＋', 'upgrade:' + i, true, !data.sp || data.skills[i] === 4)}</div>`,
+   )
+   .join('')}`,
+  settings: () => `${[
+    ['sound', '音效', '击球、弹跳与得分音效'],
+    ['assist', '辅助追球', '自动横移接球，遇到短球自动上台'],
+    ['motion', '动态镜头', '远近跟随、扣杀震动与粒子特效'],
+  ]
+    .map(
+      ([id, n, d]) =>
+        `<div class="skillrow"><div><b>${n}</b><small>${d}</small></div>${btn(data[id] ? '开启' : '关闭', 'toggle:' + id, 'switch ' + (data[id] ? 'active' : ''))}</div>`,
+    )
+    .join('')}
+ <div class="caption">对局速度</div>${segment(['慢速 0.75×', '标准 1×', '快速 1.2×'], [0.75, 1, 1.2].indexOf(data.speed), 'speed')}
+ ${row(block('玩法说明', 'help'), block('全屏切换', 'fullscreen'))}`,
+  help: () =>
+    segment(['新手入门', '进阶手法', '规则与养成'], page, 'page') +
+    [
+      `<h3>先削出机会，再反攻</h3><p>按空格或点发球。来球时看落点，等提示变黄再击球。提前少许按下也能预备挥拍。默认开启辅助追球。</p>
+ <div class="guide"><kbd>J / K</kbd>交替加转削和不转削，降低对手节奏。<kbd>F</kbd>倒板交换正反手胶皮，再次倒板可复原。<kbd>L</kbd>抓住半高机会球反攻，普通球强攻有失误风险。<kbd>I</kbd>短球上近台，抓高点反手爆挑。<kbd>WASD</kbd>前后左右移动。触屏可在场内按住拖动跑位。<kbd>← / →</kbd>瞄准左、右大角，↓ 回到自动落点。<kbd>Esc</kbd>暂停或返回。</div>`,
+      `<h3>发球、控制与救险</h3><div class="guide"><kbd>J K L U</kbd>发球前可倒板。依次为侧下、不转、急长、侧上。<kbd>U</kbd>中远台放短，近台反胶摆短、颗粒磕球。<kbd>H</kbd>兜拐侧削，配合瞄准改变侧旋。<kbd>O</kbd>极限放高球，扩大扑救范围并恢复重心。<kbd>Y N M</kbd>近台拱长或劈长、侧撇、刮打。<kbd>P V B</kbd>高吊过渡、侧身抢攻、反手快撕或弹击。</div>
+ <p>球在身体右侧默认用正手，左侧用反手。近台 J 快削，远台 J 可借强上旋削出更转的下旋。触控点「更多」切换手法。</p>`,
+      `<h3>11 分制 · 净胜两分</h3><p>每两分交换发球，10 平后每分交换。削球内战一局有效相持达 90 秒且双方总分不足 18 分时，从下一分开始轮换发球。接发方完成 13 次回击即得分。</p>
+ <h3>从校园到世界</h3><p>训练每组 8 球，完成 5 球达标。训练和比赛都赚经验，升级可自由加点。闯过五站赛事赢得签名装备，解锁更多海绵厚度和赞助。</p><p>存档在本机当前浏览器中。试拍室数据为游戏模拟值，正转速表示上旋，负值表示下旋。</p>`,
+    ][page] +
+    (!game ? row(block('跟练削中反攻', 'tutorial', true)) : ''),
+  pause: () =>
+    `${row(block('继续对局', 'resume', true), block('操作指南', 'help'))}${row(block('设置', 'settings'), game.practice ? block('调整球拍', 'shop') : '', block('退出对局', 'confirm'))}`,
+  confirm: () =>
+    `<p>退出将放弃这次对局的成绩。</p>${row(block('继续对局', 'resume', true), block('确认退出', 'home'))}`,
+  result: () => resultPage(),
+  shop: () => shopPage(),
+  book: () => bookPage(),
+}
+function itemAction(i, p) {
+  const eq = data.kit[p] === i
+  const lock = !owns(i) && gear[i][2] < 0
+  return block(
+    eq ? '使用中' : owns(i) ? '装备' : lock ? '赛事奖励' : gear[i][2] + ' 金币',
+    'equip:' + i,
+    !eq && !lock,
+    eq || lock,
+  )
+}
+function unlockText(id) {
+  const d = drops.indexOf(id)
+  return d >= 0 ? stages[d] + '首胜' : gear[id][2] ? '器材坊 · ' + gear[id][2] + ' 金币' : '初始装备'
+}
+function shopPage() {
+  const id = data.kit[part],
+    r = gear[id]
+  return (
+    segment(['底板', '正手胶皮', '反手胶皮'], part, 'part') +
+    `<div class="equip"><div>${icon(part ? 'bat' : 'bag')}<b>${r[0]}</b></div><p>${r[1]}</p></div>` +
+    (part
+      ? `<div class="caption">海绵厚度 · 越薄越易卸力，越厚弹速越快</div>${segment(
+          thickness.map((t, i) => (t ? t.toFixed(1) : 'OX') + (locked(i) ? '⁕' : '')),
+          thickness.indexOf(data.kit[part + 2]),
+          'sponge',
+        )}
+ <small>⁕ 生涯通过城市公开赛或达到 4 级后解锁</small>`
+      : '') +
+    gear
+      .map(([n, desc, , , power, type], i) =>
+        i < 4 === !part
+          ? `<div class="skillrow"><div><b>${n} · ${type}</b><small>${gear[i][2] < 0 && !owns(i) ? unlockText(i) : desc}</small></div>${itemAction(i, part)}</div>`
+          : '',
+      )
+      .join('') +
+    row(block('器材图鉴', 'book'), block('完成配拍', 'back', true))
+  )
+}
+function locked(i) {
+  return level() < 4 && data.season === 1 && data.stage < 2 && [0, 1, 5, 6].includes(i)
+}
+function sample(i) {
+  const wood = i < 4,
+    kind = gear[i][5]
+  let layers = ''
+  const paint = ['#f8d491', '#b77b43', '#ffdca6', '#8d4d28']
+  const fiber = [1, 2, 3].includes(i)
+  const cnt = i === 0 ? 5 : 7
+  if (wood)
+    for (let a = 0; a < cnt; a++) {
+      const dark = fiber && (a === 1 || (a === 5 && i !== 3))
+      layers += `<rect x="22" y="${56 + 10 * a}" width="192" height="10" fill="${dark ? '#364a66' : paint[a % 4]}" stroke="#503320"/>`
+      for (let j = 0; j < 19; j++)
+        layers += `<path d="M${24 + j * 10} ${58 + a * 10}l${dark ? 6 : 9} ${dark ? 6 : 2}" stroke="${dark ? '#a3c8d4' : '#9a5d24'}"/>`
+    }
+  else {
+    const [h, w, count] = kind === '长胶' ? [59, 10, 12] : kind === '生胶' ? [39, 17, 8] : [24, 23, 6]
+    const red = i % 2 ? '#273951' : '#e43c41'
+    layers = '<rect x="22" y="101" width="192" height="22" fill="#ffa751" stroke="#794327"/>'
+    for (let a = 0; a < 32; a++)
+      layers += `<circle cx="${25 + ((a * 43) % 186)}" cy="${105 + ((a * 13) % 14)}" r="1.8" fill="#cd592d"/>`
+    layers += `<rect x="22" y="89" width="192" height="12" fill="${red}" stroke="#122442"/>`
+    for (let a = 0; a < count; a++)
+      layers += `<rect x="${26 + (a * 192) / count}" y="${89 - h}" width="${w}" height="${h}" fill="${red}" stroke="#102345"/><ellipse cx="${26 + w / 2 + (a * 192) / count}" cy="${89 - h}" rx="${w / 2}" ry="4" fill="${i % 2 ? '#506381' : '#ff7272'}" stroke="#152b48"/>`
+    if (kind === '反胶')
+      layers =
+        '<g transform="translate(0 166) scale(1 -1)">' +
+        layers +
+        '</g><rect x="22" y="54" width="192" height="11" fill="#fa4744"/>'
+  }
+  return `<svg viewBox="0 0 240 170" class="sample"><g transform="translate(120 85) rotate(${angle}) scale(${zoom}) translate(-120 -85)">${layers}</g></svg>`
+}
+function bookPage() {
+  const id = selected,
+    r = gear[id],
+    rec = data.records[id] || { games: 0, wins: 0, rpm: 0 }
+  const categories = segment(['底板馆', '胶皮馆', '传奇配置'], tab, 'tab')
+  if (tab === 2)
+    return (
+      categories +
+      sets
+        .map(
+          (s, i) =>
+            `<div class="skillrow"><div><b>${collected(s) ? '★' : '☆'} ${s[0]}</b><small>${s
+              .slice(1, 4)
+              .map((x) => gear[x][0])
+              .join(
+                ' + ',
+              )}</small><small>称号 · ${s[4]}</small></div>${block(collected(s) ? '应用' : '未集齐', 'set:' + i, true, !collected(s))}</div>`,
+        )
+        .join('') +
+      `<div class="caption">系列徽章</div>${listing('bat', '长胶制霸', '集齐潮汐与糖霜，切换流光拖尾', 'trail', owns(10) ? ['原色', '紫光', '碧绿'][data.trail] : '未解锁')}${listing('cup', '纯木收藏家', '集齐海风与澄空，切换金色护边', 'edge', owns(11) ? (data.edge ? '金色' : '原色') : '未解锁')}`
+    )
+  return (
+    categories +
+    `<div class="shelf">${gear.map(([n], i) => (i >= 4 === !!tab ? btn((owns(i) ? '★ ' : '☆ ') + n, 'select:' + i, i === id ? 'active' : '') : '')).join('')}</div>
+ <div class="split"><div class="scope">${sample(id)}${row(btn('−', 'zoom:-1'), btn('＋', 'zoom:1'), btn('↶', 'rotate:-1'), btn('↷', 'rotate:1'))}</div>
+ <div><h3>${r[0]} · ${r[5]}</h3><small>${unlockText(id)}</small><p>${r[1]}</p></div></div>
+ <div class="metrics"><span>收集进度<b>${data.owned.length} / ${gear.length}</b></span><span>出场次数<b>${rec.games}</b></span><span>胜率<b>${rec.games ? Math.round((rec.wins * 100) / rec.games) + '%' : '—'}</b></span><span>最高 RPM<b>${rec.rpm}</b></span></div>`
+  )
+}
+function settle(win) {
+  const g = game,
+    cfg = g.cfg
+  let bonus = '',
+    xp = win ? 65 : 30,
+    coins = win ? 160 : 65
+  if (cfg.mode === 'tutorial') {
+    bonus = data.taught ? '' : '首次完成教学'
+    xp = data.taught ? 0 : 50
+    coins = data.taught ? 0 : 100
+    data.taught = true
+  } else if (cfg.mode === 'train') {
+    data.best[cfg.drill] = Math.max(data.best[cfg.drill], g.success)
+    xp = 10 + g.success * 6
+    coins = g.success * 9
+    advance(1)
+  } else {
+    data.matches++
+    data.wins += +win
+    for (const i of new Set(data.kit.slice(0, 3))) {
+      const rec = (data.records[i] ??= { games: 0, wins: 0, rpm: 0 })
+      rec.games++
+      rec.wins += +win
+      rec.rpm = Math.max(rec.rpm, g.stats.rpmByItem[i] || 0)
+    }
+    if (cfg.mode === 'career') {
+      if (data.energy < 2) {
+        data.energy = 3
+        data.week++
+      }
+      advance(2)
+      if (win) {
+        const n = data.stage,
+          id = drops[n]
+        coins += 120 + n * 80 + [0, 60, 130, 250][data.contract]
+        xp += 55
+        if (!owns(id)) {
+          data.owned.push(id)
+          bonus = '新器材 · ' + gear[id][0]
+        }
+        if (++data.stage === 5) {
+          data.stage = 0
+          data.season++
+          data.week = 1
+          data.energy = 3
+          bonus += '　世界冠军！'
+        }
+      }
+    }
+    if (cfg.mode === 'challenge' && win && !data.clears.includes(cfg.challenge)) {
+      data.clears.push(cfg.challenge)
+      coins += 300
+      xp += 50
+      bonus = '首次通关奖励已计入'
+    }
+  }
+  for (const id of g.badges) {
+    if (!data.medals.includes(id)) {
+      data.medals.push(id)
+      data.sticker = id
+      bonus += '　★ ' + achievements[id][0] + ' 贴纸'
+      coins += 200
+    }
+  }
+  outcome = { win, bonus, gain: reward(xp, coins) }
+  paused = true
+  for (let i = 0; i < 5; i++)
+    tone(
+      (win ? [523, 659, 784, 1046, 1318] : [587, 523, 440, 392, 329])[i],
+      0.35,
+      0.07,
+      undefined,
+      'triangle',
+      0.096 * i,
+    )
+  show('result')
+}
+function confetti() {
+  return data.motion
+    ? '<div class="confetti">' +
+        Array.from(
+          { length: 32 },
+          (_, i) =>
+            `<i style="left:${(i * 53) % 100}%;background:${['#ff5143', '#ffdb1f', '#42d6ff', '#1fd899'][i % 4]};animation-delay:${((i * 7) % 16) / 19}s"></i>`,
+        ).join('') +
+        '</div>'
+    : ''
+}
+function resultPage() {
+  const g = game,
+    { win, bonus, gain } = outcome
+  if (g.tutorial)
+    return `<div class="result">${icon('cup')}<h3>削中反攻 · 教学完成</h3><p>交替 J 和 K 扰乱节奏，机会球用 L 反攻，短球用 I 爆挑。</p>${bonus ? '<p class="tip">' + bonus + '　' + gain + '</p>' : ''}</div>${row(block('主菜单', 'home'), block('快速对战', 'playQuick', true))}`
+  const train = g.cfg.mode === 'train'
+  return `${win ? confetti() : ''}<div class="result">${icon(win ? 'cup' : 'bat')}<h3>${train ? (win ? '训练达标' : '继续练习') : win ? '比赛胜利' : '惜败'}</h3>
+ <strong>${train ? g.success + ' / 8' : g.history.join('　·　')}</strong><p>${train ? drills[g.drill][0] : g.reason}</p></div>
+ <div class="metrics">${[
+   ['最长回合', g.stats.max],
+   ['扰乱判断', g.stats.tricks],
+   ['反攻得分', g.stats.attacks],
+   ['最高 RPM', g.stats.rpm],
+ ]
+   .map(([k, v]) => `<span>${k}<b>${v}</b></span>`)
+   .join('')}</div>
+ <p class="tip">${gain}</p>${bonus ? '<p>' + bonus + '</p>' : ''}
+ ${row(block('主菜单', 'home'), block(g.cfg.mode === 'career' ? '返回生涯' : '再来一次', 'again', true))}`
+}
+let more = false,
+  labData = null
+const hud = $('#hud'),
+  controls = $('#controls')
+function start(cfg) {
+  cancelAnimationFrame(raf)
+  hide()
+  home.hidden = true
+  play.hidden = false
+  more = false
+  paused = false
+  labData = null
+  resize()
+  lastHUD = lastControls = ''
+  game = new Match(cfg, data, (type, arg) => {
+    if (type === 'reset') {
+      fx = []
+      swings = {}
+      shake = 0
+      more = cfg.drill === 3
+      return
+    }
+    if (type === 'end') {
+      settle(arg)
+      return
+    }
+    if (type === 'shot' && arg.dir === -1) {
+      labData = arg
+      more = false
+    }
+    sceneEvent(game, type, arg)
+  })
+  lastTime = performance.now()
+  loop(lastTime)
+}
+function loop(t) {
+  if (!game || paused) return
+  let dt = clamp((t - lastTime) / 1000, 0, 0.08) * data.speed
+  lastTime = t
+  while (dt > 0 && !paused) {
+    const step = Math.min(dt, 1 / 100)
+    game.run(step)
+    dt -= step
+  }
+  renderGame(game)
+  ui(game)
+  if (!paused) raf = requestAnimationFrame(loop)
+}
+function pause() {
+  if (!game || paused) return
+  paused = true
+  cancelAnimationFrame(raf)
+  game.keys.clear()
+  game.pointer = null
+  show('pause')
+}
+function resume() {
+  hide()
+  if (!game) return
+  paused = false
+  resize()
+  lastTime = performance.now()
+  loop(lastTime)
+}
+function bar(name, value, color) {
+  return `<div class="meter">${name}<span><i style="width:${clamp(value, 0, 100)}%;background:${color}"></i></span></div>`
+}
+function labMetrics(f) {
+  if (!f) return '<small>回球后显示测量数据</small>'
+  let d = '',
+    side = ''
+  for (let i = 0; i <= 50; i++) {
+    const p = position(f, i / 50)
+    d += (i ? 'L' : 'M') + (i * 4 + 5) + ' ' + (70 - 31 * p.y)
+    side += (i ? 'L' : 'M') + (i * 4 + 5) + ' ' + (102 + p.x * 22)
+  }
+  const b = f.ball
+  // Compare the actual rebound with the same shot without the sink component.
+  const reference = { ...f, ball: { ...b, wobble: 0 } }
+  const sink = Math.round((position(reference, 1).y - position(f, 1).y) * 100)
+  return `<b>${b.label}</b><div>${b.timing || '发球'}</div><div>${b.spin} RPM</div><div>${b.speed} km/h</div><div>下沉 ${sink} cm</div>
+ <svg viewBox="0 0 210 136"><path d="M5 70H205M5 102H205" stroke="#aec0d6" stroke-dasharray="4 3"/><path d="${d}" fill="none" stroke="#ffdb4d" stroke-width="3"/><path d="${side}" fill="none" stroke="#69f2fa" stroke-width="3"/></svg><div>黄 · 弧高　蓝 · 侧拐</div>`
+}
+function actionBtn(k, n) {
+  return btn(`<kbd>${k.toUpperCase()}</kbd>${n}`, 'key:' + k, 'action act-' + k)
+}
+function task(g) {
+  if (g.drill === -1) return ''
+  return [
+    g.trials % 2 ? '退到远台回击' : '近台接短球',
+    '瞄准' + (g.target < 0 ? '左' : '右') + '侧 · I 爆挑',
+    '先 F 倒板，再发' + serves[g.taskSpin],
+    'O 放高球救险',
+    '红色上旋 J · 黄色不转 K',
+  ][g.drill]
+}
+function ui(g) {
+  const inPlay = g.phase === 'in',
+    ready = g.phase === 'ready',
+    point = g.phase === 'point',
+    practice = g.practice
+  const me = g.points[0],
+    opp = g.points[1],
+    r = rivals[g.ai]
+  const status = g.exp
+    ? '轮换 · ' + g.receives + '/13 次回击'
+    : g.rally
+      ? '回合　' + g.rally + ' 板'
+      : levels[g.diff] + ' · ' + (g.sets[0] + g.sets[1] + 1) + ' 局'
+  const title = g.tutorial
+    ? '新手教学 ' + Math.min(4, g.lesson + 1) + ' / 4'
+    : g.drill >= 0
+      ? task(g)
+      : practice
+        ? feeds[g.cfg.feed] + ' · 试拍'
+        : status
+  const key = [g.phase, g.lesson, g.rally, g.zone, g.flip, g.aim, g.notice, me, opp, g.trials].join(',')
+  const playerBars = hud.querySelectorAll('.me .meter i')
+  if (playerBars.length === 2) {
+    playerBars[0].style.width = g.stamina + '%'
+    playerBars[1].style.width = g.balance + '%'
+  }
+  if (lastHUD !== key) {
+    lastHUD = key
+    hud.innerHTML = `<div class="hudtop">
+   <div class="side me"><b>${data.name}${!g.server && !practice && !g.tutorial ? ' <i class="serveDot"></i>' : ''}</b>${bar('体力', g.stamina, '#4dea9d')}${bar('重心', g.balance, '#6fcfff')}</div>
+   <div class="score">${practice ? `<strong>${g.success} / ${g.drill >= 0 ? 8 : g.trials}</strong>` : `<span>${g.sets[0]}</span><strong>${me}</strong><em>:</em><strong>${opp}</strong><span>${g.sets[1]}</span>`}<small>${title}</small></div>
+   <div class="side rival"><b>${practice ? '发球机' : r[0]}${g.server && !practice && !g.tutorial ? ' <i class="serveDot"></i>' : ''}</b>${practice ? '<small>' + (g.drill >= 0 ? '第 ' + (g.trials + 1) + ' 球' : '自由练习') + '</small>' : bar('体力', g.aiStamina, '#4dea9d') + bar('节奏', g.rhythm, '#ffcf38')}</div>
+   </div>
+   <div class="gameTools">${round('pause', 'pause', '暂停')}${round('help', 'gamehelp', '操作指南')}</div>
+   ${g.cfg.mode === 'lab' ? '<div class="readout">' + labMetrics(labData) + '</div>' : ''}
+   <div class="loadout"><span>${['近台', '中台', '远台'][g.zone]}</span><i class="${g.flip ? 'black' : ''}"></i>正 ${gear[data.kit[g.flip ? 2 : 1]][5]}　反 ${gear[data.kit[g.flip ? 1 : 2]][5]}</div>
+   ${ready ? `<div class="ready">${btn((g.tutorial ? '开始教学' : g.server ? (practice ? (g.drill < 0 ? '开始供球' : '开始训练') : '准备接发') : '发球') + ' <kbd>空格</kbd>', 'key: ', 'block primary serve')}<small>${g.tutorial ? '球会在击球点等你，跟着提示挥拍' : practice ? (g.drill === -1 ? '点击开始连续供球' : task(g)) : g.server ? '对手发球，点击准备' : '我方发球，可在下方选择手法'}</small></div>` : ''}
+   ${g.tutorial && inPlay ? `<div class="lesson">${lessons[g.lesson][3]}</div>` : ''}
+   ${point ? `<div class="point ${g.winner ? 'lose' : ''}"><b>${practice ? (g.winner ? '未命中' : '命中！') : g.winner ? '对手得分' : '得分！'}</b><small>${g.reason}</small></div>` : ''}`
+  }
+  const state = [
+    ready,
+    g.tutorial ? g.lesson : -1,
+    g.twiddled,
+    g.server,
+    more,
+    g.phase,
+    g.f?.ball.chance,
+    g.f?.ball.depth < 0.44,
+    g.aim,
+  ].join(',')
+  if (state !== lastControls) {
+    lastControls = state
+    let buttons =
+      ready && !g.server
+        ? serves
+        : more
+          ? { o: '放高球', h: '侧削', y: '拱 / 劈', n: '撇', m: '刮', b: '快撕', p: '高吊', v: '侧身' }
+          : { j: '加转削', k: '不转削', l: '反攻', i: '爆挑', u: '放短' }
+    controls.className =
+      (g.tutorial && inPlay
+        ? 'learn learn-' + (g.lesson === 1 && !g.twiddled ? 'f' : lessons[g.lesson][1]) + ' '
+        : '') +
+      (inPlay && g.f.ball.chance ? 'chance' : inPlay && g.f.ball.depth < 0.44 ? 'short' : '') +
+      (more ? ' more' : '')
+    controls.innerHTML = `<div class="movePad">${[
+      ['w', '↑'],
+      ['a', '←'],
+      ['s', '↓'],
+      ['d', '→'],
+    ]
+      .map(([k, n]) => btn('<kbd>' + k.toUpperCase() + '</kbd>' + n, 'move:' + k))
+      .join('')}</div>
+  <div class="aim">落点 ${['左', '自动', '右'].map((n, i) => btn(n, 'aim:' + i, i === g.aim + 1 ? 'active' : '')).join('')}</div>
+  <div class="actions">${actionBtn('f', '倒板')}${Object.entries(buttons)
+    .map(([k, s]) => actionBtn(k, s))
+    .join('')}${!ready || g.server ? btn(more ? '收起' : '更多', 'more', 'action') : ''}</div>`
+  }
+}
+function doAction(a) {
+  const [op, arg] = a.split(':'),
+    n = Number(arg)
+  if (op !== 'key' && op !== 'move') tone()
+  if (titles[op] && !['pause', 'result'].includes(op)) {
+    if (op === 'help') page = 0
+    show(op)
+    return
+  }
+  switch (op) {
+    case 'back':
+      back()
+      break
+    case 'home':
+      leave()
+      break
+    case 'sound':
+      data.sound = !data.sound
+      save()
+      renderHome()
+      tone()
+      break
+    case 'toggle':
+      data[arg] = !data[arg]
+      refresh()
+      renderHome()
+      break
+    case 'fullscreen':
+      if (document.fullscreenElement) document.exitFullscreen()
+      else if (document.documentElement.requestFullscreen)
+        document.documentElement.requestFullscreen().catch(() => toast('请使用浏览器全屏功能'))
+      else toast('请使用浏览器全屏功能')
+      break
+    case 'page':
+      page = n
+      refresh()
+      break
+    case 'speed':
+      data.speed = [0.75, 1, 1.2][n]
+      refresh()
+      break
+    case 'download': {
+      const file = new Blob([JSON.stringify({ game: saveKey, profile: data }, null, 2)], {
+        type: 'application/json',
+      })
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(file)
+      link.download = 'TheChopper-Lv' + level() + '-' + Date.now() + '.json'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+      break
+    }
+    case 'upload':
+      $('#backup').click()
+      break
+    case 'applySave':
+      if (pendingSave) {
+        data = pendingSave
+        pendingSave = null
+        save()
+        renderHome()
+        back()
+        toast('存档已导入')
+      }
+      break
+    case 'rename': {
+      const val = $('#name').value.trim()
+      if (!validName(val)) return toast('请输入 1 至 6 个汉字、字母、数字或下划线')
+      data.name = val
+      refresh()
+      renderHome()
+      toast('昵称已保存')
+      break
+    }
+    case 'ai':
+    case 'diff':
+    case 'venue':
+    case 'games':
+      quick[op] = op === 'games' ? n * 2 + 1 : n
+      refresh()
+      break
+    case 'feed':
+      feed = n
+      refresh()
+      break
+    case 'part':
+      part = n
+      refresh()
+      break
+    case 'tab':
+      tab = n
+      selected = n ? 4 : 0
+      refresh()
+      break
+    case 'select':
+      selected = n
+      refresh()
+      break
+    case 'zoom':
+      zoom = clamp(zoom + 0.25 * n, 0.5, 3)
+      refresh()
+      break
+    case 'rotate':
+      angle += 15 * n
+      refresh()
+      break
+    case 'upgrade':
+      if (data.sp > 0 && data.skills[n] < 4) {
+        data.skills[n]++
+        data.sp--
+        refresh()
+        renderHome()
+      }
+      break
+    case 'sign':
+      if (rank() > [0, 501, 301, 101][n]) return toast('世界排名尚未达标')
+      data.contract = n
+      refresh()
+      break
+    case 'equip': {
+      if (!owns(n)) {
+        const cost = gear[n][2]
+        if (cost < 0) return
+        if (cost > data.coins) return toast('金币不足，参加比赛赚取奖金')
+        data.coins -= cost
+        data.owned.push(n)
+        toast('已购买并装备 · ' + gear[n][0])
+      }
+      data.kit[part] = n
+      refresh()
+      renderHome()
+      lastHUD = ''
+      break
+    }
+    case 'sponge':
+      if (locked(n)) return toast('通过城市公开赛或升至 4 级解锁')
+      data.kit[part + 2] = thickness[n]
+      refresh()
+      break
+    case 'set':
+      if (collected(sets[n])) {
+        data.kit.splice(0, 3, ...sets[n].slice(1, 4))
+        data.title = n
+        refresh()
+        toast('已装备套装与称号')
+        lastHUD = ''
+      }
+      break
+    case 'trail':
+      if (!owns(10)) return toast('通关全国锦标赛解锁')
+      data.trail = (data.trail + 1) % 3
+      refresh()
+      break
+    case 'edge':
+      if (!owns(11)) return toast('通关洲际巡回赛解锁')
+      data.edge = !data.edge
+      refresh()
+      break
+    case 'tutorial':
+      start({ mode: 'tutorial' })
+      break
+    case 'playQuick':
+      leave()
+      show('quick')
+      break
+    case 'sticker':
+      if (!data.medals.includes(n)) return toast('完成对应成就后解锁')
+      data.sticker = data.sticker === n ? -1 : n
+      refresh()
+      break
+    case 'start':
+      if (arg === 'quick') start({ mode: arg, ...quick })
+      if (arg === 'career')
+        start({
+          mode: arg,
+          ai: ladder[data.stage],
+          venue: [0, 1, 1, 2, 2][data.stage],
+          diff: [0, 1, 1, 2, 3][data.stage],
+          games: data.stage >= 3 ? 3 : 1,
+        })
+      if (arg === 'lab') start({ mode: arg, feed })
+      break
+    case 'drill':
+      start({ mode: 'train', drill: n, venue: 1 })
+      break
+    case 'challenge':
+      start({
+        mode: 'challenge',
+        challenge: n,
+        venue: [1, 2, 2][n],
+        diff: 1,
+        ai: challenges[n][2],
+        games: n === 1 ? 5 : 1,
+      })
+      break
+    case 'again':
+      if (game.cfg.mode === 'career') {
+        leave()
+        show('career')
+      } else start(game.cfg)
+      break
+    case 'pause':
+      pause()
+      break
+    case 'gamehelp':
+      pause()
+      page = 0
+      show('help')
+      break
+    case 'resume':
+      resume()
+      break
+    case 'key':
+      game?.input(arg)
+      break
+    case 'aim':
+      game.aim = n - 1
+      break
+    case 'more':
+      if (!game.tutorial) more = !more
+      break
+  }
+}
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-do]')
+  if (btn?.dataset.do?.startsWith('key:') && e.detail > 0) return
+  if (btn && !btn.disabled && !btn.closest('[hidden]') && (!screen || modal.contains(btn)))
+    doAction(btn.dataset.do)
+  else if (e.target === modal && screen !== 'result') back()
+})
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (screen) back()
+    else if (game) pause()
+    return
+  }
+  if (!game || paused) return
+  const key = e.code.startsWith('Key') ? e.code.slice(-1).toLowerCase() : e.key
+  if (['a', 's', 'd', 'w'].includes(key)) {
+    game.keys.add(key)
+    return
+  }
+  if (e.repeat) return
+  if (key.startsWith('Arrow')) {
+    e.preventDefault()
+    game.aim = key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : 0
+  } else if (shots[key] || key === 'f' || key === ' ' || key === 'Enter') {
+    e.preventDefault()
+    game.input(key)
+  }
+})
+document.addEventListener('keyup', (e) => game?.keys.delete(e.code.slice(-1).toLowerCase()))
+const fingers = new Map()
+play.addEventListener('pointerdown', (e) => {
+  if (paused || !game) return
+  const btn = e.target.closest('button')
+  if (btn?.dataset.do?.startsWith('key:') && e.button === 0) {
+    game.input(btn.dataset.do.slice(4))
+    e.preventDefault()
+    return
+  }
+  if (btn?.dataset.do?.startsWith('move:')) {
+    const k = btn.dataset.do.at(-1)
+    fingers.set(e.pointerId, k)
+    game.keys.add(k)
+  } else if (e.target === canvas) {
+    fingers.set(e.pointerId, 'drag')
+    game.pointer = courtPoint(e.clientX, e.clientY)
+  } else return
+  play.setPointerCapture(e.pointerId)
+  e.preventDefault()
+})
+play.addEventListener('pointermove', (e) => {
+  if (game && fingers.get(e.pointerId) === 'drag') game.pointer = courtPoint(e.clientX, e.clientY)
+})
+function release(e) {
+  const k = fingers.get(e.pointerId)
+  if (k && game) {
+    if (k === 'drag') game.pointer = null
+    else game.keys.delete(k)
+  }
+  fingers.delete(e.pointerId)
+}
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) play.addEventListener(type, release)
+window.addEventListener('resize', () => {
+  if (game) {
+    resize()
+    renderGame(game)
+  }
+})
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pause()
+})
+window.addEventListener('blur', () => {
+  game?.keys.clear()
+  if (game) game.pointer = null
+})
+
+modal.addEventListener('change', async (e) => {
+  if (e.target.id !== 'backup') return
+  const file = e.target.files[0]
+  if (!file) return
+  e.target.value = ''
+  try {
+    if (file.size > 128 * 1024) throw Error()
+    const backup = JSON.parse(await file.text())
+    if (backup.game !== saveKey) throw Error()
+    if (screen !== 'profile') return
+    pendingSave = readSave(backup.profile)
+    show('restore')
+  } catch {
+    toast('请使用 TheChopper 导出的有效 JSON 存档')
+  }
+})

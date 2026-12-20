@@ -1,0 +1,15 @@
+{
+  "name": "thechopper",
+  "version": "1.0.0",
+  "description": "TheChopper · Q 版削球手生涯",
+  "private": true,
+  "scripts": {
+    "build": "node build.cjs",
+    "test": "node tests/engine.cjs",
+    "test:browser": "node tests/browser.cjs",
+    "test:bundle": "node tests/browser.cjs TheChopper.html"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}
