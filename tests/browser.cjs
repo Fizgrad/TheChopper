@@ -41,7 +41,7 @@ async function check() {
       const play = AudioBufferSourceNode.prototype.start
       AudioBufferSourceNode.prototype.start = function (t) {
         const entry = [...samples.entries()].find(([, b]) => b === this.buffer)
-        logged.push([entry[0], t - ctxAudio.currentTime > 0.09])
+        logged.push([entry[0].split(':').slice(0, 2).join(':'), t - ctxAudio.currentTime > 0.09])
         return play.call(this, t)
       }
       previewTechnique('j')
@@ -62,10 +62,34 @@ async function check() {
     ],
   )
   await click('back')
+  const soundCheck = await p.evaluate(() => {
+    const state = []
+    for (const name of ['clap', 'cheer', 'roar']) {
+      playCrowd(name)
+      state.push(audience?.source.buffer === samples.get('crowd:' + name))
+    }
+    setCrowd(false)
+    playCrowd('roar')
+    playImpact('table')
+    state.push(!audience && samples.has('table:'))
+    setCrowd(true)
+    playCrowd('roar')
+    setSound(false)
+    playCrowd('cheer')
+    state.push(!audience)
+    setSound(true)
+    return state
+  })
+  assert(soundCheck.every(Boolean))
+  await click('settings', 'toggle:crowd', 'back')
+  await p.reload()
+  assert.deepEqual(await read('[data.crowd,data.sound]'), [false, true])
+  await click('settings', 'toggle:crowd', 'back')
   console.log('✓ 周教练试听、两面音色、对手出拍延迟和静音')
   await p.evaluate(() => {
     const old = { ...fresh(), name: '上周选手', xp: 110, assist: true, matches: 8, kit: [0, 4, 5, 1, 0] }
     delete old.learned
+    delete old.crowd
     localStorage.setItem(saveKey, JSON.stringify(old))
   })
   await p.reload()
@@ -74,6 +98,7 @@ async function check() {
     ['上周选手', 110, 8, 0, 'j,l', false],
   )
   await click('settings')
+  assert(await read('data.crowd'))
   assert.equal(await p.locator('[data-do="toggle:assist"]').count(), 0)
   await click('back', 'quick', 'start:quick')
   assert.equal(await p.locator('#controls .action').count(), 2)
@@ -311,6 +336,34 @@ async function check() {
   await click('confirm', 'home')
   console.log('✓ 单指选向、竖屏多点触控跳步上台、定向爆挑、试拍数据显示、暂停调拍')
   await p.setViewportSize({ width: 1366, height: 768 })
+  await click('quick', 'paris', 'diff:1', 'classic:0')
+  assert.deepEqual(await read('[game.ai,game.final,game.need,game.diff, ...game.sets,...game.points]'), [
+    6,
+    true,
+    4,
+    1,
+    0,
+    0,
+    0,
+    0,
+  ])
+  assert(await read('Promise.all(pictures.map(i=>i.decode())).then(()=>pictures.length===3)'))
+  await press('Escape')
+  await click('confirm', 'home', 'challenges', 'paris', 'classic:1')
+  assert.deepEqual(await read('[...game.sets,...game.points,game.history.length]'), [1, 2, 10, 7, 3])
+  assert((await p.locator('.score small').innerText()).includes('我方局点'))
+  await press('Escape')
+  await click('confirm', 'home', 'quick', 'paris', 'classic:2')
+  assert.deepEqual(await read('[...game.sets,...game.points,game.history.length]'), [2, 3, 9, 10, 5])
+  assert((await p.locator('.score small').innerText()).includes('对手赛点'))
+  const beforeLoss = await read('JSON.stringify(data)')
+  await press('Space')
+  await p.waitForFunction(() => screen === 'result')
+  assert(await read('!outcome.win && !film && game.sets[1]===4'))
+  assert.equal(await read('JSON.stringify(data)'), beforeLoss)
+  assert.equal(await btn('watchEnding').count(), 0)
+  await click('home')
+  console.log('✓ 两个巴黎入口、三个开局、局点赛点和落败结算，练习不改战绩')
   // Fast-forward simulation between inputs, using the normal DOM key listeners for the rally.
   const finish = () =>
     p.evaluate(() => {
@@ -347,7 +400,7 @@ async function check() {
         }
         game.run(0.025)
       }
-      return { screen, success: game.success, win: outcome?.win }
+      return { screen: film?.scene.id || screen, success: game.success, win: outcome?.win }
     })
   for (let i = 0; i < 5; i++) {
     await click('career', 'train', 'drill:' + i)
@@ -359,9 +412,35 @@ async function check() {
   console.log('✓ 五个训练项目均为 8/8')
   for (let i = 0; i < 5; i++) {
     await click('career', 'sponsor', 'sign:1', 'back', 'start:career')
+    if (i === 4) assert(await read("game.final && game.cfg.mode==='career' && game.need===4"))
     const r = await finish()
     assert(r.win)
-    assert.equal(r.screen, 'result')
+    if (i !== 4) assert.equal(r.screen, 'result')
+    else {
+      assert.equal(r.screen, 'replay')
+      const saved = await read('localStorage.getItem(saveKey)')
+      assert.equal(JSON.parse(saved).season, 2)
+      assert(await read('game.replay.shot.ball.key === game.last.key && game.replay.shot.t === 1'))
+      await click('filmPause')
+      assert(await read('film.paused'))
+      for (let scene = 0; scene < 3; scene++) {
+        await click('filmNext')
+        assert(await read('film.scene.picture === pictures[' + scene + ']'))
+        assert.equal(await p.locator('.captionLine').evaluate((el) => getComputedStyle(el).opacity), '1')
+      }
+      await click('filmNext')
+      assert.equal(await p.locator('.dedication').textContent(), '致敬仍然在坚持的削球手，削球不死！')
+      await click('filmPause')
+      await p.waitForFunction(() => film?.clock > 1.3)
+      assert.equal(await p.locator('.dedication strong').evaluate((el) => getComputedStyle(el).opacity), '1')
+      await press('Escape')
+      await click('watchEnding')
+      assert(await read("film.scene.id==='replay' && paused"))
+      await click('filmSkip')
+      assert.equal(await read('localStorage.getItem(saveKey)'), saved)
+      assert.equal(await read('screen'), 'result')
+      console.log('✓ 实战夺冠、实际制胜球慢放、三幕字幕和致敬，重看跳过均不重复结算')
+    }
     await click('home')
   }
   assert.equal(await read('data.season'), 2)
@@ -497,6 +576,32 @@ async function check() {
           for (const depth of [0, 0.25, 0.5, 1, 1.5, 1.75, 2]) {
             const camera = courtCamera(depth, motion)
             const { feet, spacing, netY, sy, sx, half } = camera
+            if (n === 2) {
+              // The table long edge, floor seams, padded walls and running
+              // lane must converge at the same point for every camera.
+              const [left, front] = surface(-1, 1),
+                [right, back] = surface(-1, -1)
+              const projected = front + ((640 - left) * (back - front)) / (right - left)
+              const vp = (a, b) => a[1] + ((640 - a[0]) * (b[1] - a[1])) / (b[0] - a[0])
+              const same = (y, label) => {
+                if (Math.abs(y - projected) > 1e-6) issues.push('perspective ' + label)
+              }
+              same(vp([640 + laneWidth(0), footY(0)], [640 + laneWidth(2), footY(2)]), 'lane')
+              for (const [index, v] of venueStyles.entries()) {
+                const art = venues[index]
+                const frame = venueFrame(v, art, motion)
+                const ratio = (frame.width * sx) / (frame.height * sy)
+                if (Math.abs(ratio - art.naturalWidth / frame.cut) > 0.001) issues.push('audience stretched')
+                const margin = (frame.width * sx - innerWidth) / 2 - courtLimit * Math.abs(spacing - half)
+                if (margin < 0) issues.push('missing side ' + index)
+                if (!v.tier && netY + (v.back - frame.height - 341) * sy > 0)
+                  issues.push('missing top ' + index)
+                if (netY + (v.back + frame.depth - 341) * sy < innerHeight)
+                  issues.push('missing floor ' + index)
+                for (const h of [0, 45])
+                  same(vp(floorPoint(v, v.span, v.back, h), floorPoint(v, v.span, 900, h)), v.name)
+              }
+            }
             if (feet <= prev || feet + 15 * playerScale(depth) * sy > safeY)
               issues.push('depth/controls ' + depth)
             if (feet <= netY + sy * (609 - 341)) issues.push('player inside table')
@@ -622,6 +727,8 @@ async function check() {
           [5, -1, 'k'],
           [5, 1, 'j'],
           [1, 1, 'o'],
+          [6, 1, 'j'],
+          [6, -1, 'j'],
         ]) {
           game = new Match(
             { mode: 'quick', ai },
@@ -656,6 +763,8 @@ async function check() {
       play.hidden = true
       for (const page of [
         'quick',
+        'paris',
+        'challenges',
         'coach',
         'career',
         'lab',
@@ -681,6 +790,9 @@ async function check() {
     })
     assert.deepEqual(overflow, [], width + 'px 溢出 ' + JSON.stringify(overflow))
   }
+  await p.goto(url + '#paris')
+  await p.reload()
+  assert.equal(await read('screen'), 'paris')
   assert.deepEqual(errors, [])
   console.log('✓ 九种尺寸下检查跑位、按键、准星、双方拍心、手臂遮挡、球体缩放与触台位置，无浏览器错误')
 }

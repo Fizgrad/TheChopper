@@ -15,9 +15,15 @@ const {
   techniques,
   backhand,
   missingCourse,
+  rivals,
+  parisRival,
+  parisFinal,
+  parisStarts,
+  parisPlan,
+  careerMatch,
 } = vm.runInNewContext(
   ['model.js', 'engine.js'].map((f) => readFileSync(f, 'utf8')).join('\n') +
-    '\n;({Match,fresh,position,aiFeed,rubber,strike,shots,serves,courseKeys,readSave,techniques,backhand,missingCourse})',
+    '\n;({Match,fresh,position,aiFeed,rubber,strike,shots,serves,courseKeys,readSave,techniques,backhand,missingCourse,rivals,parisRival,parisFinal,parisStarts,parisPlan,careerMatch})',
 )
 function test(name, fn) {
   fn()
@@ -371,8 +377,8 @@ test('提前挥拍提示、近台限制、手动失位、放高球救险', () =>
   assert.equal(g.phase, 'out')
   assert.equal(g.balance, 100)
 })
-test('六类对手、四档难度、所有赛制都能完成', () => {
-  for (let ai = 0; ai < 6; ai++)
+test('七类对手、四档难度、所有赛制都能完成', () => {
+  for (let ai = 0; ai < rivals.length; ai++)
     for (let diff = 0; diff < 4; diff++) {
       const g = complete(create({ ai, diff, games: 1 + 2 * diff }, trained(), ai * 7 + diff))
       assert(g.sets.includes(g.need))
@@ -399,7 +405,7 @@ test('三种残局均能达成', () => {
   }
 })
 test('交替旋转配合反攻，效果优于重复相同手法', () => {
-  for (let ai = 0; ai < 6; ai++) {
+  for (let ai = 0; ai < rivals.length; ai++) {
     let smart = 0,
       same = 0
     for (let seed = 0; seed < 6; seed++) {
@@ -808,7 +814,7 @@ test('任何模式都不能用未学的技术，普通开球不借用进阶发�
   assert(g.notice.includes('机会球'))
 })
 test('无论旧档标记、球路、倒板与出球，零输入均不会自动跑位', () => {
-  for (const mode of ['quick', 'tutorial', 'lab', 'coach', 'train', 'career', 'challenge']) {
+  for (const mode of ['quick', 'tutorial', 'lab', 'coach', 'train', 'career', 'challenge', 'classic']) {
     for (const feed of ['爆冲', '短球', '机会球']) {
       const g = create({ mode, course: 'j', drill: 0 }, { ...trained(), assist: true })
       g.z = 1.53
@@ -942,5 +948,128 @@ test('偏侧来球不会自动跨到另一边，提示换手后仍可立即回�
     assert.equal(g.phase, 'out')
     assert.equal(g.x, 0)
     assert.equal(g.f.ball.key, right)
+  }
+})
+test('巴黎决赛按七局四胜计分，历史局分只用于关键分开场', () => {
+  const g = create(careerMatch(4))
+  assert(g.paris && g.final && g.ai === parisRival)
+  assert.deepEqual([g.diff, g.need, g.cfg.venue, g.server], [3, 4, 3, 1])
+  assert.deepEqual(
+    Array.from({ length: 4 }, (_, n) => careerMatch(n).games),
+    [1, 1, 1, 3],
+  )
+  assert.equal(g.history.length, 0)
+  const chapter = (i) => create({ mode: 'classic', ...parisFinal, chapter: i })
+  const full = chapter(0)
+  assert.deepEqual([...full.points, ...full.sets], [0, 0, 0, 0])
+  const fourth = chapter(1)
+  assert.deepEqual([...fourth.sets, ...fourth.points, fourth.gamePoint], [1, 2, 10, 7, 0])
+  assert.deepEqual([...fourth.history], ['9 : 11', '6 : 11', '11 : 6'])
+  fourth.finish(0, '')
+  assert.deepEqual([...fourth.sets, ...fourth.points], [2, 2, 0, 0])
+  assert.equal(fourth.history.at(-1), '11 : 7')
+  const saved = chapter(2)
+  assert.deepEqual([...saved.sets, ...saved.points, saved.gamePoint], [2, 3, 9, 10, 1])
+  assert.deepEqual([...saved.history.slice(3)], ['10 : 12', '11 : 8'])
+  saved.finish(0, '')
+  assert.equal(saved.gamePoint, -1)
+  saved.finish(0, '')
+  assert.equal(saved.gamePoint, 0)
+  saved.finish(0, '')
+  assert.deepEqual([...saved.sets, ...saved.points], [3, 3, 0, 0])
+  assert.equal(saved.history.at(-1), '12 : 10')
+  for (let i = 0; i < 11; i++) saved.finish(0, '')
+  assert.equal(saved.phase, 'over')
+  assert.deepEqual([...saved.sets], [4, 3])
+  const lost = chapter(2)
+  lost.finish(1, '')
+  assert.equal(lost.phase, 'over')
+  assert.deepEqual([...lost.sets], [2, 4])
+  assert.deepEqual([...parisStarts[2].points], [9, 10])
+})
+test('巴黎对手发球有三种近似短落点和急长偷袭，深削拉吊、退远摆短、重复抢冲、关键分侧身', () => {
+  const g = create(careerMatch(4))
+  const seen = new Set()
+  for (const n of [0, 1, 4, 5, 8]) {
+    g.points = [n, 0]
+    g.rand = () => (n === 8 ? 0.08 : 0.65)
+    g.reset()
+    g.input(' ')
+    const f = g.f
+    assert(f.ball.serving && f.dir === 1)
+    const a = position(f, f.firstBounce * f.bounce),
+      b = position(f, f.bounce)
+    assert(a.z < 0 && a.z >= -1 && b.z > 0 && b.z <= 1 && Math.abs(a.y) + Math.abs(b.y) < 1e-7)
+    assert(position(f, (f.bounce * f.from.z) / (f.from.z - f.land.z)).y >= 0.3549)
+    if (f.ball.voice !== '3') assert(b.z < 0.4 && b.x > 0.25 && b.x < 0.52)
+    else assert(b.z > 0.8 && b.x < 0)
+    seen.add(f.ball.voice)
+  }
+  assert.deepEqual([...seen].sort(), ['1', '2', '3', '4'])
+  const cut = { key: 'j', quality: 1, spin: -3920, depth: 0.84 }
+  g.rand = () => 0.2
+  g.reset()
+  assert.equal(parisPlan(g, cut, -0.42).ball.stroke, 'loop')
+  g.f = { ball: parisPlan(g, cut, -0.42).ball }
+  g.z = 2
+  assert.equal(parisPlan(g, cut, -0.4).ball.label, '卸力摆短')
+  g.last = { ...cut, x: -0.5 }
+  assert.equal(parisPlan(g, cut, -0.5).ball.label, '快冲追身')
+  g.points = [10, 10]
+  g.x = 0.56
+  const pivot = parisPlan(g, cut, 0.78)
+  assert(!pivot.back && pivot.target < -0.75 && pivot.ball.label === '侧身反带')
+  g.rand = () => 0.9
+  assert.equal(parisPlan(g, cut, 0.78).ball.label, '反手变线')
+  assert.equal(parisPlan(g, { ...cut, key: 'o' }, 0.5).ball.stroke, 'smash')
+})
+test('观众只在精彩球和关键分结束后反应，赛点先发声后结算，练习不欢呼', () => {
+  const events = []
+  function play(mode = 'quick', extra = {}) {
+    const g = new Match({ mode, ...extra }, trained(), (type, arg) => events.push([type, arg]))
+    events.length = 0
+    return g
+  }
+  for (const [rally, level] of [
+    [3, null],
+    [6, 'clap'],
+    [9, 'cheer'],
+    [14, 'roar'],
+  ]) {
+    const g = play()
+    g.rally = rally
+    g.finish(1, '漏接')
+    assert.equal(g.applause, level)
+    assert.deepEqual(
+      events.filter((e) => e[0] === 'crowd'),
+      level ? [['crowd', level]] : [],
+    )
+    g.reset()
+    assert(!g.applause && !g.rescue)
+  }
+  const g = play('classic', { ...parisFinal, chapter: 2 })
+  g.finish(0, '救回赛点')
+  assert.deepEqual(events, [
+    ['crowd', 'roar'],
+    ['point', 0],
+  ])
+  play('classic', { ...parisFinal, chapter: 2 }).finish(1, '')
+  assert.deepEqual(events, [
+    ['crowd', 'roar'],
+    ['end', false],
+  ])
+  const strike = play()
+  strike.last = { chanceHit: true }
+  strike.finish(0, '')
+  assert.equal(strike.applause, 'clap')
+  const hop = play()
+  hop.rescue = true
+  hop.finish(1, '')
+  assert.equal(hop.applause, 'clap')
+  for (const mode of ['coach', 'tutorial', 'train', 'lab']) {
+    const g = play(mode, { drill: 1, course: 'c' })
+    g.rally = 18
+    g.finish(0, '')
+    assert(!events.some((e) => e[0] === 'crowd'))
   }
 })

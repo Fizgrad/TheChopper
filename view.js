@@ -2,12 +2,14 @@
 let c
 const canvas = document.querySelector('#court')
 c = canvas.getContext('2d')
-const venues = ['assets/court.webp', 'assets/gym.webp', 'assets/arena.webp'].map((file) => {
-  const img = new Image()
-  img.fetchPriority = 'low'
-  img.src = file
-  return img
-})
+const venues = ['assets/court.webp', 'assets/gym.webp', 'assets/arena.webp', 'assets/paris.webp'].map(
+  (file) => {
+    const img = new Image()
+    img.fetchPriority = 'low'
+    img.src = file
+    return img
+  },
+)
 function path(d, fill, line = ink, w = 2.6) {
   const p = new Path2D(d)
   if (fill) {
@@ -261,6 +263,10 @@ function drawHead(t, front, id, color, hair, exhaust, p) {
   )
   path('M-45 -12Q0 -26 45 -12L46 -3Q0 -14 -46 -2Z', color, ink, 2)
   path('M-44 -9Q0 -22 37 -11Q-6 -16 -44 -7', '#ffffff75', null)
+  if (front && id === parisRival) {
+    path('M-46 -27Q-32 -53 5 -54L-10 -34L19 -43L-6 -24L-15 -33L-30 -21Z', '#ae91ff', ink, 2)
+    path('M-11 -20L6 -23L-1 -16L10 -16L-8 -3L-3 -12L-16 -12Z', '#ffdc5d', ink, 1.6)
+  }
   if (!front) {
     path(
       'M-41 -5L-32 6L-20 13L-24 5L-4 19L-4 11L13 18L26 7L27 13L41 3L36 21L31 17L27 26L19 21L10 31L5 25L-10 33L-23 22L-28 27L-31 17L-35 20Z',
@@ -345,21 +351,20 @@ function machine() {
   oval(41, -105, 5, 5, '#26df88', ink, 1)
 }
 function surface(x, z, y = 0) {
-  const scale = 1 / (1 - z * 0.21)
-  return [640 + x * 239 * scale, 341 + z * 119 * scale - y * 125 * scale]
+  const scale = 1 / (1 - z * depthScale)
+  return [640 + x * 239 * scale, 341 + z * tableLength * scale - y * 125 * scale]
 }
 function table() {
   const [xl, yb] = surface(-1, 1),
     [xr] = surface(1, 1),
     [fl, yt] = surface(-1, -1),
     [fr] = surface(1, -1)
-  path(
-    `M${fl - 10} ${yt + 69}L${fr} ${yt + 68}L${xr + 42} ${yb + 122}L${xl + 25} ${yb + 128}Z`,
-    '#5533514f',
-    null,
-  )
+  const rear = surface(0, -1, -0.75)[1],
+    front = surface(0, 1, -0.75)[1]
+  path(`M${fl} ${rear}H${fr}L${xr} ${front}H${xl}Z`, '#4223424f', null)
   for (let s of [-1, 1]) {
     const x = 640 + 248 * s
+    oval(x, front, 22, 5, '#35173752')
     line([x, yb], [x, yb + 103], ink, 17)
     line([x - 3, yb], [x - 3, yb + 97], '#5177a6', 5)
     line([x, yb + 85], [640 + s * 141, yb + 10], ink, 9)
@@ -417,7 +422,7 @@ function fitCourt() {
 // The three lanes, player, camera and drag input share one ground projection.
 // The near stance is behind the front wheels (world y=609).
 const footY = (depth) => 630 + 137 * depth
-const laneWidth = (depth) => 312 + 62 * depth
+const laneWidth = (depth) => (374 * (footY(depth) - horizonY)) / (footY(1) - horizonY)
 const playerScale = (depth) => 1.08 + 0.16 * depth
 function courtCamera(depth, motion) {
   const { w, h, portrait } = viewport
@@ -456,6 +461,7 @@ function sceneEvent(g, type, arg) {
     shake = 0
   }
   if (type === 'shot') {
+    if (g.rally === 1) stopCrowd()
     const b = arg.ball,
       front = arg.dir === 1
     const xy = ballProjector(g)(arg.from.x, arg.from.z, arg.from.y)
@@ -486,7 +492,8 @@ function sceneEvent(g, type, arg) {
   }
   if (type === 'toss') playImpact('toss')
   if (type === 'flip') playImpact('f', { pan: g.x * 0.3 })
-  if (type === 'point' && !g.practice && !g.coaching) {
+  if (type === 'crowd' && !(g.replay && g.winner === 0)) playCrowd(arg)
+  if (type === 'point' && !g.practice && !g.coaching && !(g.applause && g.d.crowd)) {
     for (let i = 0; i < 3; i++)
       tone(arg === 0 ? [523, 660, 784][i] : [390, 330, 261][i], 0.24, 0.064, undefined, 'sine', i * 0.09)
   }
@@ -848,42 +855,41 @@ function drawGuide(g, s, layout) {
   oval(x(g.f.t), 14.5, 6, 6, s.late ? '#ff704e' : '#fff', ink, 1.8)
   c.restore()
 }
-function renderGame(g, lead) {
+function renderGame(g, lead, replay) {
   const { w, h, dpr, portrait } = viewport
   c.setTransform(dpr, 0, 0, dpr, 0, 0)
-  const bgWidth = Math.max(w, h * 1.778)
-  const scenery = venues[g.cfg.venue || 0]
-  c.fillStyle = '#fab39a'
-  c.fillRect(0, 0, w, h)
-  if (scenery.naturalWidth) c.drawImage(scenery, (w - bgWidth) / 2, -h * 0.1, bgWidth, h * 1.102)
-  if (g.cfg.venue === 2 && g.d.motion) {
-    for (let i = 0; i < 42; i++) {
-      const a = Math.max(0, Math.sin(g.time * 3 + i * 7.4) - 0.8) * 4
-      if (!a) continue
-      const x = ((i * 0.618) % 1) * w,
-        y = h * (0.14 + 0.108 * ((i * 0.173) % 1) - (portrait ? 0.08 : 0))
-      c.globalAlpha = a
-      oval(x, y, 2, 2, 'white')
-      line([x - 6, y], [x + 6, y], 'white', 1)
-      line([x, y - 5], [x, y + 5], 'white', 1)
-    }
-    c.globalAlpha = 1
-  }
   c.save()
   const { sx, sy, netY, half, spacing } = courtCamera(g.z, g.d.motion)
   const origin = w / 2 + g.x * (spacing - half)
-  const guide = !lead && g.phase === 'in' ? g.guide : null
+  const guide = !replay && !lead && g.phase === 'in' ? g.guide : null
   const layout = guide && guideLayout(g, guide)
+  if (replay && g.d.motion) {
+    // Push in around the actual ball, keeping extreme angles in frame.
+    const p = position(g.f, g.f.t)
+    const [u, v] = ballProjector(g)(p.x, p.z, p.y)
+    const x = origin + (u - 640) * sx
+    const y = netY + (v - 341) * sy
+    const zoom = 1.08 + 0.14 * easePose((replay.t + 0.19) / 1.1)
+    c.translate(x, y)
+    c.scale(zoom, zoom)
+    c.translate(-x, -y)
+  }
   c.translate(origin, netY)
   c.scale(sx, sy)
   c.translate(-640, -341)
-  if (!lead && g.time < shake) {
+  if (!replay && !lead && g.time < shake) {
     const elapsed = g.time - shake + 0.15
     const strength = 5 * (1 - elapsed / 0.15)
     c.translate(Math.sin(elapsed * 267) * strength, Math.sin(elapsed * 233) * strength)
   }
   c.lineJoin = 'round'
   c.lineCap = 'round'
+  drawVenue(g, origin, sx, sy, netY)
+  if (replay) {
+    drawReplay(g, replay)
+    c.restore()
+    return
+  }
   for (const dir of [-1, 1]) {
     line(
       [640 + dir * laneWidth(0) * courtLimit, footY(0)],

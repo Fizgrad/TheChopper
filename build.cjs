@@ -8,9 +8,14 @@ const html = read('index.html')
   // The cover is already embedded in the stylesheet in the offline edition.
   .replace(/<link rel="preload" as="image" [^>]+>\n/, '')
   .replace('<link rel="stylesheet" href="style.css">', () => '<style>' + read('style.css') + '</style>')
-  .replace(/<script src="([a-z]+\.js)"><\/script>/g, (_, path) => '<script>\n' + read(path) + '\n</script>')
+  .replace(
+    /<script src="((?:assets\/)?[a-z]+\.js)"><\/script>/g,
+    (_, path) => '<script>\n' + read(path) + '\n</script>',
+  )
   .replaceAll('assets/title.woff2', () => embed('assets/title.woff2', 'font/woff2'))
-  .replace(/assets\/(cover|court|gym|arena)\.webp/g, (file) => embed(file, 'image/webp'))
+  .replace(/assets\/(cover|court|gym|arena|paris|crown|doorway|reunion)\.webp/g, (file) =>
+    embed(file, 'image/webp'),
+  )
   .replace(
     '</body>',
     () => '<template id="archivo-license">' + read('assets/font-license.txt') + '</template>\n</body>',

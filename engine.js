@@ -183,6 +183,77 @@ const feedspec = {
 function aiFeed(name) {
   return makeShot(name, ...feedspec[name], { chance: name === '机会球', body: name === '追身' })
 }
+// Decide before the bounce so the opponent's footwork and backswing reveal
+// the intended stroke. A misread can still interrupt it with a weak return.
+function parisPlan(g, shot, x) {
+  const last = g.f?.ball
+  const critical = Math.max(...g.points) >= 9
+  const repeat = g.last && shot.key === g.last.key && !shot.twiddle && Math.abs(g.last.x - x) < 0.42
+  const risk = g.rand()
+  const forced = shot.weak || shot.quality < 0.78 || repeat
+  const pivot =
+    shot.key === 'o' ||
+    (shot.depth >= 0.44 && x > 0.12 && x < (critical ? 0.85 : 0.61) && (critical || forced) && risk < 0.46)
+  const back = !pivot && x * 1.11 + (shot.side || 0) / 20000 > g.botX * 0.32 + 0.035
+  const open = Math.abs(g.x) > 0.39 ? -Math.sign(g.x) : last?.targetSide ? -last.targetSide : 1
+  const play = (label, stroke, target, speed, spin, side, arc, depth) => ({
+    back,
+    target,
+    ball: makeShot(label, speed, spin, side, arc, 0.055, depth, { stroke, targetSide: Math.sign(target) }),
+  })
+  if (shot.key === 'o') return play('高压扣杀', 'smash', open * 0.74, 86, 2200, 0, 0.26, 0.89)
+  if (shot.depth < 0.44 && !forced) {
+    if (back && risk < 0.34) return play('反手拧拉', 'flick', open * 0.64, 59, 3510, -1020, 0.35, 0.76)
+    if (risk < 0.54 && last?.depth >= 0.44) return play('摆短', 'touch', 0.33, 21, -2160, 300, 0.28, 0.23)
+    return play('劈长', 'touch', -0.58, 48, -3370, 630, 0.42, 0.92)
+  }
+  // Pull the defender in after a deep loop. A well-timed drop or an
+  // active counter from the player breaks the pattern.
+  if (
+    !forced &&
+    !pivot &&
+    !shot.offensive &&
+    last?.depth >= 0.66 &&
+    g.z > 1.34 &&
+    risk < (last.stroke === 'loop' ? 0.77 : 0.49)
+  )
+    return play('卸力摆短', 'touch', open * 0.41, 22, -1390, 620, 0.29, 0.21)
+  const strongCut = shot.spin < -2950 && shot.depth > 0.69
+  if (
+    !forced &&
+    !pivot &&
+    !shot.offensive &&
+    last?.stroke !== 'loop' &&
+    (strongCut || risk < (critical ? 0.21 : 0.52))
+  )
+    return play('加转高吊', 'loop', -0.55, 36, 6250, -650, 0.91, 0.84)
+  if (pivot) return play('侧身反带', 'drive', open * 0.83, 79, 4310, 750 * open, 0.35, 0.89)
+  if (back) return play('反手变线', 'punch', open * 0.82, 73, 2350, 350 * open, 0.31, 0.88)
+  if ((critical || forced) && Math.abs(g.x) < 0.47 && risk < 0.46)
+    return play('快冲追身', 'drive', g.x * 0.8, 79, 4820, 0, 0.34, 0.91)
+  return play('正手爆冲', 'drive', open * (forced ? 0.85 : 0.72), 76, 4970, 390 * open, 0.375, 0.9)
+}
+function parisServe(g) {
+  // Pair the short serves, retaining a similar landing point while
+  // changing spin. Occasionally surprise a close receiver down the line.
+  const first = (g.total + g.sets[0] + g.sets[1]) % 3
+  const long = g.rand() < (g.zone === 0 ? 0.24 : 0.13)
+  const spin = [-3450, 140, 2570][first]
+  const b = long
+    ? makeShot('急长奔球', 52, 1430, -440, 0.4, 0.03, 0.92)
+    : makeShot(
+        ['侧下短球', '不转短球', '侧上短球'][first],
+        31,
+        spin,
+        first === 1 ? 90 : 1930,
+        0.42,
+        0.055,
+        0.29,
+      )
+  b.serving = true
+  b.voice = long ? '3' : ['1', '2', '4'][first]
+  g.launch(1, b, long ? -0.67 : 0.29 + g.rand() * 0.21)
+}
 // A serve bounces on both halves. Other shots have one bounce and a spin-dependent rebound.
 function servePoint(g, front = false) {
   if (front) return { x: g.botX - 0.22, y: 0.52, z: -1.13 }
@@ -275,6 +346,16 @@ class Match {
     this.netCount = 0
     this.dropCount = 0
     this.history = []
+    this.paris = this.ai === parisRival && !this.practice && !this.coaching && !this.tutorial
+    this.final = this.paris && cfg.venue === parisFinal.venue && this.need === 4
+    if (this.final && cfg.mode === 'classic') {
+      const entry = parisStarts[cfg.chapter] || parisStarts[0]
+      for (const [p, a] of parisScores.slice(0, entry.games)) {
+        this.sets[+(a > p)]++
+        this.history.push(p + ' : ' + a)
+      }
+      this.points = [...entry.points]
+    }
     this.aiStamina = 100
     this.stamina = 100
     this.balance = 100
@@ -286,13 +367,18 @@ class Match {
   get total() {
     return this.points[0] + this.points[1]
   }
+  get gamePoint() {
+    if (this.points[0] === this.points[1] || Math.max(...this.points) < 10) return -1
+    return +(this.points[1] > this.points[0])
+  }
   get server() {
     if (this.tutorial) return 1
     if (this.coaching) return serveKeys.includes(this.course) ? 0 : 1
     if (this.practice) return this.drill === 2 ? 0 : 1
     const n = this.total
     return (
-      (this.sets[0] +
+      (+this.final +
+        this.sets[0] +
         this.sets[1] +
         (this.exp
           ? Math.floor(this.expStart / 2) + n - this.expStart
@@ -389,6 +475,9 @@ class Match {
     this.feedback = ''
     this.stunned = false
     this.rally = 0
+    this.approach = this.replay = null
+    this.rescue = false
+    this.applause = null
     this.rhythm = 100
     this.receives = 0
     this.queue = null
@@ -715,6 +804,7 @@ class Match {
     feet.forward = mix(feet.forward, clamp(forward / (dt * 3), -1, 1), t)
   }
   launch(dir, ball, x) {
+    const plan = this.paris && dir < 0 ? parisPlan(this, ball, x) : null
     if (dir > 0) {
       ball.back = this.f?.botBack ?? false
       ball.overhead = this.f?.ball.key === 'o' && ball.speed > 50
@@ -751,7 +841,8 @@ class Match {
       // Decide on the receiving side before the bounce. A right-handed rival
       // faces the camera. The pivot specialist steps around the backhand.
       const contact = position(this.f, 1)
-      const back = this.ai !== 3 && ball.key !== 'o' && contact.x > this.botX * 0.32 + 0.035
+      if (plan) this.f.plan = plan
+      const back = plan?.back ?? (this.ai !== 3 && ball.key !== 'o' && contact.x > this.botX * 0.32 + 0.035)
       this.f.botBack = back
       this.f.botGoal = clamp(contact.x * (short ? 0.95 : 0.84) + (back ? -0.31 : 0.33), -1.26, 1.26)
       this.f.botSpeed = Math.max(
@@ -807,7 +898,10 @@ class Match {
     b.shortHit = inc?.depth < 0.44 && ['i', 'm'].includes(key)
     b.danger = b.offensive && !b.chanceHit && !b.shortHit
     b.hard = inc?.spin < -2000 && key === 'i' && this.d.skills[4] < 2
-    if (!serving) this.stats.returns++
+    if (!serving) {
+      this.stats.returns++
+      if (this.hop || (key === 'o' && Math.abs(this.x) > 0.84)) this.rescue = true
+    }
     this.stats.rpm = Math.max(this.stats.rpm, Math.abs(b.spin))
     for (const id of [kit[0], kit[rubber(kit, this.flip, back).face]]) {
       this.stats.rpmByItem[id] = Math.max(this.stats.rpmByItem[id] || 0, Math.abs(b.spin))
@@ -892,6 +986,10 @@ class Match {
     if (this.repeat > 0) impact -= this.repeat * 5
     const punish = !b.serving && (this.repeat > 0 || b.weak || b.quality < 0.78)
     if (this.ai === 3 && this.last?.x > 0.48 && land.x < -0.5) impact += 50
+    if (this.paris) {
+      if (b.depth > 0.78 && delta > 2400 && variation) impact += 9
+      else if (!variation) impact *= 0.72
+    }
     const before = this.rhythm
     this.rhythm = clamp(this.rhythm - impact * (1.24 - diff * 0.15), 0, 100)
     const damage = Math.round(before - this.rhythm)
@@ -963,7 +1061,7 @@ class Match {
       this.stats.tricks++
       if (this.aiStamina <= 0 || this.rand() < 0.18) {
         const fault = b.spin < -1800 ? 'net' : 'long'
-        const missed = aiFeed('爆冲')
+        const missed = this.f.plan ? { ...this.f.plan.ball } : aiFeed('爆冲')
         missed.fault = fault
         missed.arc = fault === 'net' ? 0.1 : 0.56
         this.launch(1, missed, this.x > 0 ? -0.64 : 0.64)
@@ -976,6 +1074,20 @@ class Match {
     this.computer(false, false, punish)
   }
   computer(serving = false, chance = false, punish = false) {
+    if (this.paris && serving) return parisServe(this)
+    if (this.paris && !chance && this.f?.plan) {
+      const { ball, target } = this.f.plan
+      this.stunned = false
+      if (punish && ['punch', 'drive', 'smash'].includes(ball.stroke)) {
+        ball.speed += 3 + this.diff
+        ball.punish = true
+        ball.rush = this.repeat >= 2
+      }
+      if (!this.feedback || punish) this.feedback = ball.label
+      this.feedbackEnd = this.time + 0.85
+      this.launch(1, ball, target)
+      return
+    }
     const coin = this.rand(),
       i = Math.floor(this.rally / 2)
     let type = rivals[this.ai][5]
@@ -1038,6 +1150,21 @@ class Match {
     this.lastFeed = type
     this.launch(1, b, x)
   }
+  crowdReaction(winner) {
+    if (this.practice || this.coaching || this.tutorial) return null
+    // Judge the score before the point. A saved match point matters as
+    // much as a converted one, including when the game goes to deuce.
+    const leader = this.gamePoint
+    const matchPoint = leader >= 0 && this.sets[leader] === this.need - 1
+    const finish =
+      winner === 0
+        ? this.last?.chanceHit || this.last?.shortHit || this.last?.key === 'u'
+        : this.f?.ball.overhead || this.f?.ball.punish
+    if (matchPoint || this.rally >= 14) return 'roar'
+    if (leader >= 0 || this.rally >= 9 || (finish && (this.rescue || this.rally >= 5))) return 'cheer'
+    if (finish || this.rescue || this.rally >= 6) return 'clap'
+    return null
+  }
   finish(winner, reason) {
     this.phase = 'point'
     this.hop = null
@@ -1046,6 +1173,8 @@ class Match {
     this.timer = this.practice || this.coaching ? 0.85 : 1.35
     this.reason = reason
     this.winner = winner
+    this.applause = this.crowdReaction(winner)
+    if (this.applause) this.emit('crowd', this.applause)
     if (this.practice || this.coaching) {
       this.trials++
       this.success += winner === 0 ? 1 : 0

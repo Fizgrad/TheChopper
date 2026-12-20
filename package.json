@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "build": "node build.cjs",
-    "test": "node tests/engine.cjs && node tests/motion.cjs && node tests/sound.cjs",
+    "test": "node tests/engine.cjs && node tests/motion.cjs && node tests/sound.cjs && node tests/replay.cjs",
     "test:browser": "node tests/browser.cjs",
     "test:bundle": "node tests/browser.cjs TheChopper.html"
   },

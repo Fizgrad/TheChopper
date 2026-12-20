@@ -1454,6 +1454,92 @@ kbd {
   flex: 1;
   margin: 0;
 }
+.parisLink,
+.parisBanner {
+  display: flex;
+  align-items: center;
+  padding: 0.75rem 1rem;
+  border-radius: 1rem;
+  background: linear-gradient(110deg, #152554, #3643a1);
+  color: white;
+  text-align: left;
+  width: 100%;
+}
+.parisLink {
+  gap: 0.7rem;
+  margin: 1rem 0 0.6rem;
+  box-shadow: inset 0 -0.19rem #0e1c44;
+}
+.parisLink span {
+  margin-right: auto;
+}
+.parisLink b,
+.parisLink .icon {
+  color: #ffde72;
+  font-size: 0.86rem;
+}
+.parisLink small,
+.parisBanner small {
+  color: #e0efff;
+  margin-top: 0.14rem;
+}
+.parisBanner {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  margin-block: 0.5rem;
+  background: #122251;
+}
+.parisBanner img {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 auto;
+  width: 77%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 21%;
+  mask-image: linear-gradient(to right, transparent, #0005 30%, #000 90%);
+}
+.parisBanner span {
+  color: #ffde72;
+  font:
+    italic 1.42rem Title,
+    sans-serif;
+}
+.parisBanner strong {
+  font-size: 1.18rem;
+  text-shadow: 0 0.08em var(--ink);
+}
+.list[data-do^='classic:'] {
+  white-space: nowrap;
+}
+.list[data-do^='classic:'] span {
+  white-space: normal;
+}
+@media (max-width: 535px) {
+  .venue {
+    gap: 0.44rem;
+  }
+  .venue .seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .parisLink {
+    gap: 0.44rem;
+    padding: 0.7rem;
+    font-size: 0.91rem;
+  }
+  .parisLink b {
+    max-width: 4.1em;
+    text-align: right;
+  }
+  .parisBanner img {
+    mask-image: linear-gradient(to right, transparent, #0002 40%, #000 95%);
+  }
+}
 @media (min-aspect-ratio: 3/5) and (max-aspect-ratio: 108/100) {
   .loadout,
   .gameTools {
@@ -2009,5 +2095,306 @@ kbd {
   #controls:not(.many, .full) .aim {
     padding-inline: 0.34em;
     white-space: nowrap;
+  }
+}
+
+/* Match-point replay and alternate-history epilogue */
+#play.cinematic {
+  background: #060e26;
+}
+.cinematic #hud,
+.cinematic #controls {
+  visibility: hidden;
+}
+#epilogue,
+.scene,
+.scene::after,
+.still,
+.filmProgress {
+  position: absolute;
+  inset: 0;
+}
+#epilogue {
+  color: white;
+  font-size: clamp(12px, min(1.4vw, 2.5vh), 24px);
+}
+.scene {
+  overflow: hidden;
+  isolation: isolate;
+}
+.scene::after {
+  content: '';
+  z-index: -1;
+  background: linear-gradient(to bottom, #02091d70, transparent 14%, transparent 62%, #010415e8 98%);
+}
+.scene.replay::after {
+  background: linear-gradient(to bottom, #010415e0, transparent 19%, transparent 78%, #010415fa 100%);
+}
+.still {
+  width: 100%;
+  height: 100%;
+  z-index: -2;
+  object-fit: cover;
+  object-position: 50% 8%;
+}
+.captionLine,
+.shotLine {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  line-height: 1.52;
+  text-align: center;
+  bottom: 6%;
+  font-size: clamp(17px, min(2.35vw, 4.3vh), 52px);
+  letter-spacing: 0.045em;
+  color: #fffdf2;
+  opacity: var(--enter);
+  transform: translateY(calc((1 - var(--enter)) * 0.52em));
+  text-shadow:
+    0 0.07em 0.16em #000,
+    0 0 0.65em #061233;
+}
+.captionLine small {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 1em;
+  margin-bottom: 0.5em;
+  font-size: 0.58em;
+  color: #ffdc80;
+  letter-spacing: 0.19em;
+}
+.captionLine small::before,
+.captionLine small::after {
+  content: '';
+  width: 3.3em;
+  height: 1px;
+  background: #ffe099b5;
+}
+.shotLine {
+  font-size: 1em;
+  bottom: 3.8%;
+  font-variant-numeric: tabular-nums;
+}
+.shotLine b {
+  font-size: 1.35em;
+  color: #ffdb72;
+}
+.replayMark,
+.filmTools {
+  display: flex;
+  align-items: center;
+  gap: 0.65em;
+  position: absolute;
+  top: max(env(safe-area-inset-top), 3%);
+}
+.replayMark {
+  left: 3%;
+  font-size: 1em;
+  font-weight: 900;
+  border: 1px solid #fff7;
+  background: #051434cf;
+  padding: 0.48em 1em;
+  border-radius: 3em;
+}
+.replayMark i {
+  width: 0.68em;
+  height: 0.68em;
+  border-radius: 50%;
+  background: #ff5154;
+  box-shadow: 0 0 0.6em #ff4c4a;
+}
+.filmTools {
+  right: max(3%, env(safe-area-inset-right));
+  gap: 0.2em;
+  padding: 0.2em;
+  border-radius: 3em;
+  font-size: 0.91em;
+  background: #03102cbc;
+  border: 1px solid #fffb;
+  backdrop-filter: blur(5px);
+}
+.filmTools button {
+  border-radius: 2em;
+  padding: 0.38em 0.85em;
+  min-height: 2.3em;
+}
+.filmTools button:last-child {
+  color: #ffe182;
+}
+.filmTools button:focus-visible,
+.filmTools button:hover {
+  background: #427dd2;
+  transform: none;
+}
+.filmProgress {
+  top: auto;
+  transform-origin: left;
+  height: 3px;
+  background: #ffda59;
+}
+.tribute {
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 50% 44%, #233f73 0%, #0d1c42 44%, #040b1d 89%);
+}
+.tribute::after {
+  background:
+    radial-gradient(circle at 10% 95%, #e982152e, transparent 26%),
+    radial-gradient(circle at 89% 5%, #5896ff22, transparent 23%);
+}
+.honor {
+  text-align: center;
+  margin-top: 1.2em;
+  font-size: min(4.9vw, 5.3vh);
+}
+.emblem {
+  display: flex;
+  gap: 0.5em;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 0.78em;
+}
+.emblem .icon {
+  width: 1.77em;
+  height: 1.77em;
+  color: #050e28;
+  filter: drop-shadow(0 0.12em 0.25em #0004);
+}
+.emblem::before,
+.emblem::after {
+  content: '';
+  width: 3em;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #ffda80);
+}
+.emblem::after {
+  transform: rotate(180deg);
+}
+.dedication {
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  margin-right: -1em;
+}
+.dedication strong {
+  position: relative;
+  display: block;
+  line-height: 1.44;
+  letter-spacing: 0.03em;
+  margin: 0.12em 0 0.3em 0.1em;
+  font-size: 2.3em;
+  font-weight: 1000;
+  color: #ffdf61;
+  text-shadow:
+    0 0.045em #b84b1d,
+    0 0.09em 0.22em #060d27;
+  opacity: var(--stamp);
+  transform: scale(calc(1.25 - 0.25 * var(--stamp))) rotate(-4deg) skew(-9deg);
+}
+.dedication strong::after {
+  content: '';
+  position: absolute;
+  height: 0.17em;
+  width: 4.7em;
+  bottom: 0;
+  left: calc(50% - 2.45em);
+  background: #ef413d;
+  clip-path: polygon(0 24%, 100% 7%, 77% 49%, 81% 65%, 19% 59%, 4% 100%, 9% 65%);
+}
+.signature {
+  font:
+    italic 0.64em Title,
+    sans-serif;
+  opacity: var(--stamp);
+  color: #ffedb9;
+}
+@media (max-aspect-ratio: 6/5) {
+  .still {
+    height: min(99vw, 77%);
+    top: 50%;
+    transform: translateY(-59%);
+    object-position: center;
+  }
+  .story::after {
+    background: linear-gradient(to bottom, #060e26 0%, transparent 20%, transparent 57%, #060e26 79%);
+  }
+  .captionLine {
+    bottom: auto;
+    top: 73%;
+    font-size: clamp(15px, 4.8vw, 4.15vh);
+    letter-spacing: 0;
+  }
+  .captionLine small {
+    font-size: max(12px, 0.69em);
+  }
+  .honor {
+    font-size: 5.55vw;
+  }
+  .filmTools {
+    font-size: 1em;
+  }
+  .filmTools button {
+    min-height: 2.58em;
+  }
+}
+@media (max-width: 410px) {
+  .filmTools button {
+    padding: 0.35em 0.59em;
+  }
+  .replayMark {
+    gap: 0.4em;
+    padding: 0.55em 0.64em;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dedication strong,
+  .captionLine,
+  .shotLine {
+    transform: none;
+  }
+}
+
+.setScore {
+  display: inline-block;
+  padding: 0.13em 0.37em;
+  margin: 0.12em;
+  white-space: nowrap;
+  border-radius: 0.32em;
+  background: #e6f0fc;
+}
+.body[data-page='paris'] .kit {
+  margin: 0.5rem 0;
+}
+@media (min-width: 641px) and (max-height: 900px) {
+  .body:is([data-page='paris'], [data-page='quick']) {
+    padding-block: 0.89rem;
+  }
+  .body:is([data-page='paris'], [data-page='quick']) .scout {
+    margin: 0.52rem 0;
+    min-height: 6.3rem;
+    padding: 0.42rem 0.82rem;
+  }
+  .body:is([data-page='paris'], [data-page='quick']) .scout h3,
+  .body:is([data-page='paris'], [data-page='quick']) .scout p {
+    margin: 0.21em 0;
+  }
+  .body:is([data-page='paris'], [data-page='quick']) .portrait {
+    width: 5.27rem;
+    height: 5.27rem;
+  }
+  .body[data-page='quick'] :is(.row, .parisLink) {
+    margin-top: 0.78rem;
+  }
+  .list[data-do^='classic:'] {
+    padding: 0.61rem 0.86rem;
+    margin: 0.42rem 0;
+  }
+}
+@media (max-width: 535px) {
+  .body[data-page='paris'] .venue .seg {
+    display: flex;
+  }
+  .parisBanner strong {
+    font-size: 1.02rem;
   }
 }

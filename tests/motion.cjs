@@ -1,11 +1,22 @@
 const { readFileSync } = require('node:fs')
 const { runInNewContext } = require('node:vm')
 const assert = require('node:assert/strict')
-const { Match, fresh, aiFeed, backhand, athletePose, batPath, changeStance, strokeStyle, rivalStyle } =
-  runInNewContext(
-    ['model.js', 'engine.js', 'motion.js'].map((f) => readFileSync(f, 'utf8')).join('\n') +
-      '\n;({Match,fresh,aiFeed,backhand,athletePose,batPath,changeStance,strokeStyle,rivalStyle})',
-  )
+const {
+  Match,
+  fresh,
+  aiFeed,
+  backhand,
+  athletePose,
+  batPath,
+  changeStance,
+  strokeStyle,
+  rivalStyle,
+  rivals,
+  parisRival,
+} = runInNewContext(
+  ['model.js', 'engine.js', 'motion.js'].map((f) => readFileSync(f, 'utf8')).join('\n') +
+    '\n;({Match,fresh,aiFeed,backhand,athletePose,batPath,changeStance,strokeStyle,rivalStyle,rivals,parisRival})',
+)
 function test(name, fn) {
   fn()
   console.log('✓', name)
@@ -123,8 +134,8 @@ test('逐帧检查肩腕距离和拍心，含反向侧身、手机短球和大�
       }
     }
 })
-test('六种对手在引拍和实际出拍时保持同一侧，侧身型及高球使用正手', () => {
-  for (let ai = 0; ai < 6; ai++)
+test('七种对手在引拍和实际出拍时保持同一侧，侧身型及高球使用正手', () => {
+  for (let ai = 0; ai < rivals.length; ai++)
     for (const aim of [-1, 1])
       for (const key of ['j', 'o']) {
         const g = new Match(
@@ -142,12 +153,14 @@ test('六种对手在引拍和实际出拍时保持同一侧，侧身型及高�
         const back = key === 'j' && ai !== 3 && aim === 1
         assert.equal(g.f.botBack, back)
         if (key === 'o') assert.equal(rivalStyle(g), 'smash')
+        const style = rivalStyle(g)
         const goal = g.f.botGoal
         for (let n = 0; n < 300 && g.phase === 'out'; n++) g.run(0.008)
         assert.equal(g.phase, 'in')
         assert.equal(g.f.ball.back, back)
         assert.equal(g.botX, goal)
         if (key === 'o') assert.equal(strokeStyle(g.f.ball), 'smash')
+        if (ai === parisRival) assert.equal(strokeStyle(g.f.ball), style)
       }
 })
 test('临时侧身会经过中间站位并完整落到新动作的球拍中心', () => {

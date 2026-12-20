@@ -7,6 +7,7 @@ const easePose = (n) => {
 }
 function strokeStyle(ball) {
   if (ball.serving) return 'serve'
+  if (ball.stroke) return ball.stroke
   if (ball.key === 'o') return 'lob'
   if (ball.key === 'h') return 'side'
   if (ball.key === 'b') return 'drive'
@@ -23,6 +24,7 @@ function plannedStroke(key, zone) {
   return strokeStyle({ key, zone, offensive: attackKeys.includes(key) })
 }
 function rivalStyle(g) {
+  if (g.f.plan) return g.f.plan.ball.stroke
   if (g.f.ball.key === 'o') return 'smash'
   if (g.ai === 5) return 'chop'
   if (g.ai === 2) return 'punch'

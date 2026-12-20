@@ -20,9 +20,40 @@ const rivals = [
     '#8697c0',
     '削球',
   ],
+  [
+    '莱昂',
+    '施拉格式变速抢攻',
+    '短发球换旋转，拉高吊逼你退台，反手突然变线。把球削深，提防下一板摆短。',
+    '#6046cc',
+    '#242342',
+    '高吊',
+  ],
 ]
-const stages = ['校园选拔赛', '城市公开赛', '全国锦标赛', '洲际巡回赛', '世界总决赛']
-const ladder = [0, 2, 4, 1, 5]
+const parisRival = 6
+const parisFinal = { ai: parisRival, venue: 3, games: 7 }
+// Historical game scores in the defender's order. Only finished games
+// before a selected starting point are seeded. The rest is playable.
+const parisScores = [
+  [9, 11],
+  [6, 11],
+  [11, 6],
+  [10, 12],
+  [11, 8],
+  [10, 12],
+]
+const parisStarts = [
+  { title: '完整决赛', games: 0, points: [0, 0], hint: '七局四胜，从第一分开打' },
+  { title: '守住局点', games: 3, points: [10, 7], hint: '第四局领先，拿下这局就能追平局数' },
+  { title: '挽救赛点', games: 5, points: [9, 10], hint: '第六局落后，扳回这一分才能继续' },
+]
+const stages = ['校园选拔赛', '城市公开赛', '全国锦标赛', '洲际巡回赛', '巴黎世乒赛决赛']
+const ladder = [0, 2, 4, 1, parisRival]
+function careerMatch(stage) {
+  const cfg = { mode: 'career', diff: [0, 1, 1, 2, 3][stage] }
+  return stage === ladder.length - 1
+    ? { ...cfg, ...parisFinal }
+    : { ...cfg, ai: ladder[stage], venue: [0, 1, 1, 2][stage], games: stage === 3 ? 3 : 1 }
+}
 const skills = [
   ['步伐', '加快移动和还原，降低跨步与跳步消耗', '冲台加速', '跨步更稳'],
   ['正手削球', '提升切削摩擦，降低弧线', '弧线更低', '侧旋增强'],
@@ -249,6 +280,7 @@ function fresh() {
     clears: [],
     best: [0, 0, 0, 0, 0],
     sound: true,
+    crowd: true,
     speed: 1,
     motion: true,
     trail: 0,

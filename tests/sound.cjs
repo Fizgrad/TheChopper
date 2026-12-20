@@ -1,9 +1,22 @@
 const { readFileSync } = require('node:fs')
 const { runInNewContext } = require('node:vm')
 const assert = require('node:assert/strict')
-const { courseKeys, voices, impactSamples, impactKey, aiFeed, sampleRate, playImpact } = runInNewContext(
-  ['model.js', 'engine.js', 'sound.js'].map((f) => readFileSync(f, 'utf8')).join('\n') +
-    '\n;({courseKeys, voices, impactSamples, impactKey, aiFeed, sampleRate, playImpact})',
+const {
+  courseKeys,
+  voices,
+  impactSamples,
+  impactKey,
+  aiFeed,
+  sampleRate,
+  playImpact,
+  recordedPCM,
+  playCrowd,
+} = runInNewContext(
+  ['model.js', 'engine.js', 'assets/recordings.js', 'sound.js']
+    .map((f) => readFileSync(f, 'utf8'))
+    .join('\n') +
+    '\n;({courseKeys, voices, impactSamples, impactKey, aiFeed, sampleRate, playImpact, recordedPCM, playCrowd})',
+  { atob },
 )
 const keys = [...courseKeys, ' ', 'net', 'table', 'toss']
 const sounds = Object.fromEntries(keys.map((k) => [k, impactSamples(k)]))
@@ -35,4 +48,29 @@ assert.equal(impactKey({ ...aiFeed('削球'), back: true }), 'j')
 assert.equal(impactKey(aiFeed('平击')), 'b')
 assert.equal(impactKey({ ...aiFeed('爆冲'), overhead: true }), 'x')
 assert.doesNotThrow(() => playImpact('j'))
-console.log('✓ 24 组独立音效、首尾静音、峰值、力度和摩擦衰减、胶皮差异与无音频设备降级')
+assert.doesNotThrow(() => playCrowd('cheer'))
+for (const key of keys) {
+  const takes = key === 'table' ? 4 : 3
+  const unique = new Set()
+  for (let i = 0; i < takes; i++) {
+    const pcm = impactSamples(key, '', i)
+    assert(pcm.every((x) => Number.isFinite(x) && Math.abs(x) < 1))
+    unique.add(Buffer.from(pcm.buffer).toString('base64'))
+  }
+  assert.equal(unique.size, takes)
+}
+let duration = 0
+for (const id of ['clap', 'cheer', 'roar']) {
+  const clip = recordedPCM(id)
+  assert.equal(clip[0], 0)
+  assert.equal(clip.at(-1), 0)
+  assert(clip.every((x) => Math.abs(x) < 1))
+  assert(clip.length / 22050 > duration)
+  assert(clip.some((x) => x > 0.4))
+  duration = clip.length / 22050
+}
+assert.equal(impactKey({ serving: true, voice: '2' }), '2')
+assert.equal(impactKey({ stroke: 'touch', depth: 0.22 }), 'u')
+assert.equal(impactKey({ stroke: 'punch' }), 'b')
+assert.equal(impactKey({ stroke: 'loop' }), 'p')
+console.log('✓ 24 组动作音色的实录轮换、力度、衰减、胶皮差异、三档观众声与无音频设备降级')
