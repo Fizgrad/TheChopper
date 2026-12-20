@@ -2,8 +2,9 @@
 let c
 const canvas = document.querySelector('#court')
 c = canvas.getContext('2d')
-const venues = ['assets/court.png', 'assets/gym.png', 'assets/arena.png'].map((file) => {
+const venues = ['assets/court.webp', 'assets/gym.webp', 'assets/arena.webp'].map((file) => {
   const img = new Image()
+  img.fetchPriority = 'low'
   img.src = file
   return img
 })

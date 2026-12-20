@@ -3,7 +3,7 @@
   src: url(assets/title.woff2);
 }
 :root {
-  --cover: url(assets/cover.png);
+  --cover: url(assets/cover.webp);
   --ink: #11294d;
   --blue: #1e66c3;
   --sun: #ffcf26;

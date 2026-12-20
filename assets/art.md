@@ -1,6 +1,12 @@
 # TheChopper 美术资源
 
-使用内置 image_gen 生成，以下为完整提示词。
+使用内置 image_gen 生成，以下为完整提示词。PNG 为原始画稿，网页和离线版都加载同尺寸的 WebP 文件。替换原稿后，可在项目根目录用 ImageMagick 更新发布资源，再运行 `npm run build`。
+
+```sh
+for file in assets/*.png; do
+  convert "$file" -define webp:method=6 -quality 91 "${file%.png}.webp"
+done
+```
 
 ## cover.png
 
