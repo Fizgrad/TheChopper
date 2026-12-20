@@ -26,14 +26,14 @@
 
 ![巴黎决胜局的正手扣杀机会](./docs/paris.jpg)
 
-**战胜莱昂后**，制胜一球会以 0.35 倍速回放。击球、落点、站位和对手的失误来自刚才的回合。随后播放原创字幕故事《另一条世界线》。空格暂停或继续，方向键 → 进入下一幕，Esc 跳到赛后总结。触屏使用右上角按钮。成绩在片尾前结算，当场可以点「重看片尾」，重复播放不会重复发奖。离开赛后总结后不保留回放。
+**战胜莱昂后**，制胜一球会以 0.35 倍速回放。击球、落点、站位和对手的失误来自刚才的回合。《另一条世界线》在巴黎举杯时收尾，随后直接播放致敬字幕。
+
+按空格暂停或继续，按 → 进入下一幕，按 Esc 跳到赛后总结。触屏使用右上角按钮。成绩在片尾前结算，当场可以点「重看片尾」，重复播放不会重复发奖。离开赛后总结后不保留回放。
 
 <details>
-<summary>观看含结局的 30 秒演示</summary>
+<summary>观看决胜局最后两分和完整片尾</summary>
 
-[决胜局最后八板、慢放与完整片尾（MP4）](https://fizgrad.github.io/TheChopper/docs/paris-finale.mp4)使用离线版录制。测试脚本提供移动和击球输入，从第六局 9 比 10 开始模拟对局，最后以 4 比 3 夺冠。
-
-举杯之后，故事跳到十年后的巴黎。在这条虚构的世界线里，第一场男单半决赛由直板快攻对阵两面弧圈，第二场由长胶倒板对阵削中反攻。四强，四种打法。
+[观看演示（MP4，约 30 秒）](https://fizgrad.github.io/TheChopper/docs/paris-finale.mp4)。这段演示使用离线版录制。测试脚本从第六局 9 比 10 开始模拟移动和击球，最终以 4 比 3 夺冠。视频从决胜局 9 比 8 开始，保留了连续削球拿到赛点和正手扣杀夺冠的两个回合。
 
 </details>
 
@@ -141,7 +141,7 @@ npm run test:bundle
 | tests/ | 规则测试与浏览器流程测试 |
 | build.cjs | 生成离线单文件版本 |
 
-主视觉、四张球场背景和三幅片尾插画使用内置 image_gen 制作，完整提示词见 [assets/art.md](./assets/art.md)。标题使用 Archivo Black，字体授权见 [assets/font-license.txt](./assets/font-license.txt)。
+主视觉、四张球场背景和举杯插画使用内置 image_gen 制作，完整提示词见 [assets/art.md](./assets/art.md)。标题使用 Archivo Black，字体授权见 [assets/font-license.txt](./assets/font-license.txt)。
 
 ## GitHub Pages
 

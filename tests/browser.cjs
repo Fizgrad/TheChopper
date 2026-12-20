@@ -347,7 +347,7 @@ async function check() {
     0,
     0,
   ])
-  assert(await read('Promise.all(pictures.map(i=>i.decode())).then(()=>pictures.length===3)'))
+  assert(await read('victoryArt.decode().then(() => victoryArt.naturalWidth > 1000)'))
   await press('Escape')
   await click('confirm', 'home', 'challenges', 'paris', 'classic:1')
   assert.deepEqual(await read('[...game.sets,...game.points,game.history.length]'), [1, 2, 10, 7, 3])
@@ -423,25 +423,13 @@ async function check() {
       assert(await read('game.replay.shot.ball.key === game.last.key && game.replay.shot.t === 1'))
       await click('filmPause')
       assert(await read('film.paused'))
-      const captions = [
-        '这一夜，削球登上了王座。',
-        '直板快攻VS两面弧圈',
-        '长胶倒板VS削中反攻',
-        '四强，四种打法。',
-      ]
-      for (const [scene, caption] of captions.entries()) {
-        await click('filmNext')
-        const ids = [[0], [1, 1], [2, 2], [1, 1, 2, 2]][scene]
-        assert.deepEqual(
-          await read(
-            'Array.from(film.node.querySelectorAll("img"), img => pictures.findIndex(p => p.src === img.src))',
-          ),
-          ids,
-        )
-        assert.equal(await p.locator('.captionLine strong').textContent(), caption)
-        assert.equal(await p.locator('.captionLine').evaluate((el) => getComputedStyle(el).opacity), '1')
-      }
+      assert.deepEqual(await read('film.scenes.map(s => s.id)'), ['replay', 'story', 'tribute'])
       await click('filmNext')
+      assert(await read('film.node.querySelector("img") === victoryArt'))
+      assert.equal(await p.locator('.captionLine strong').textContent(), '这一夜，削球登上了王座。')
+      assert.equal(await p.locator('.captionLine').evaluate((el) => getComputedStyle(el).opacity), '1')
+      await click('filmNext')
+      assert.equal(await btn('filmNext').count(), 0)
       assert.equal(await p.locator('.dedication').textContent(), '致敬仍然在坚持的削球手，削球不死！')
       await click('filmPause')
       await p.waitForFunction(() => film?.clock > 1.3)
@@ -452,7 +440,7 @@ async function check() {
       await click('filmSkip')
       assert.equal(await read('localStorage.getItem(saveKey)'), saved)
       assert.equal(await read('screen'), 'result')
-      console.log('✓ 实战夺冠、制胜球慢放、两场半决赛、四强同框和致敬，重看跳过均不重复结算')
+      console.log('✓ 制胜球慢放、举杯后直接致敬，重看和跳过均不重复结算')
     }
     await click('home')
   }

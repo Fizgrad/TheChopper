@@ -13,9 +13,7 @@ const html = read('index.html')
     (_, path) => '<script>\n' + read(path) + '\n</script>',
   )
   .replaceAll('assets/title.woff2', () => embed('assets/title.woff2', 'font/woff2'))
-  .replace(/assets\/(cover|court|gym|arena|paris|crown|semifinal-a|semifinal-b)\.webp/g, (file) =>
-    embed(file, 'image/webp'),
-  )
+  .replace(/assets\/(cover|court|gym|arena|paris|crown)\.webp/g, (file) => embed(file, 'image/webp'))
   .replace(
     '</body>',
     () => '<template id="archivo-license">' + read('assets/font-license.txt') + '</template>\n</body>',
