@@ -220,6 +220,12 @@ function player(t, front, id, move, swing, flip, exhaust, hand, edge) {
     hx = mix(hx, swing.dx - Math.sin(a) * 32 - side * s * f * 44, w)
     hy = mix(hy, swing.dy + Math.cos(a) * 32 + (cut ? 38 : -42) * f, w)
   }
+  // Bound the arm's reach during recovery, including a sprint after a wide save.
+  const reach = Math.hypot(hx - 26 * s, hy + 82)
+  if (reach > 88) {
+    hx = 26 * s + ((hx - 26 * s) * 88) / reach
+    hy = -82 + ((hy + 82) * 88) / reach
+  }
   const elbow = [(hx + s * 29) / 2 + s * 9, (hy - 78) / 2 + 12]
   for (let [col, w] of [
     [ink, 20],
@@ -304,16 +310,41 @@ function resize() {
     dpr = Math.min(devicePixelRatio || 1, 2)
   canvas.width = w * dpr
   canvas.height = h * dpr
-  const portrait = w / h < 1.08
-  const scale = portrait ? Math.min(w / 775, h / 1010) : Math.min(w / 1200, h / 720)
-  viewport = { w, h, dpr, scale, top: portrait ? h * 0.456 - scale * 355 : (h - scale * 720) / 2, portrait }
+  const portrait = w / h <= 1.08
+  viewport = { w, h, dpr, portrait }
+}
+// The three lanes, player, camera and drag input share one ground projection.
+// The near stance is behind the front wheels (world y=609).
+const footY = (depth) => 630 + 137 * depth
+const laneWidth = (depth) => 312 + 62 * depth
+const playerScale = (depth) => 1.08 + 0.16 * depth
+function courtCamera(depth, motion) {
+  const { w, h, portrait } = viewport
+  const zoom = motion ? 0.8 - 0.08 * depth : 0.64
+  const netY = h * (portrait ? 0.385 : 0.371)
+  const widthCap = motion ? Infinity : w / (2 * (laneWidth(2) * courtLimit + playerScale(2) * 118))
+  const sx = Math.min(
+    widthCap,
+    portrait ? Math.min(w / 797, h / 1100) * zoom : Math.min(w / 1120, h / 720) * zoom,
+  )
+  const sy = portrait ? Math.min((w / 797) * 1.46, h / 1070) * zoom : Math.min(sx * 1.18, (h / 720) * zoom)
+  // Pan on narrow screens, reserving room for the player's paddle at both edges.
+  const half = laneWidth(depth) * sx
+  const spacing = motion ? Math.min(half, (w / 2 - 118 * playerScale(depth) * sx) / courtLimit) : half
+  return { sx, sy, netY, half, spacing, feet: netY + sy * (footY(depth) - 341) }
 }
 function courtPoint(x, y) {
-  const { w, scale, top } = viewport
-  const zoom = 1 + (game?.d.motion ? 0.035 * (1 - game.z) : 0)
-  const stretch = viewport.portrait ? Math.min(1.34, viewport.h / (scale * 1000)) : 1
-  const z = clamp(((y - top - scale * 341) / (scale * zoom * stretch) + 341 - 572) / 57, 0, 2)
-  return { x: clamp((x - w / 2) / (scale * zoom) / (303 + z * 17), -1.17, 1.17), z }
+  const motion = game?.d.motion
+  // Invert the camera's nonlinear depth curve rather than chasing a moving view.
+  let a = 0,
+    b = 2
+  for (let i = 0; i < 14; i++) {
+    const mid = (a + b) / 2
+    if (courtCamera(mid, motion).feet < y) a = mid
+    else b = mid
+  }
+  const z = (a + b) / 2
+  return { x: clamp((x - viewport.w / 2) / courtCamera(z, motion).spacing, -courtLimit, courtLimit), z }
 }
 function sceneEvent(g, type, arg) {
   if (type === 'reset') {
@@ -324,7 +355,7 @@ function sceneEvent(g, type, arg) {
   if (type === 'shot') {
     const b = arg.ball,
       front = arg.dir === 1
-    const xy = surface(arg.from.x, arg.from.z, arg.from.y)
+    const xy = ballProjector(g)(arg.from.x, arg.from.z, arg.from.y)
     swings[front ? 1 : 0] = {
       start: g.time,
       xy,
@@ -353,18 +384,25 @@ function sceneEvent(g, type, arg) {
   }
 }
 function actor(g, front) {
-  const x = front ? 640 + g.botX * 210 : 640 + g.x * (303 + 17 * g.z)
-  const y = front ? 293 - g.botZ * 14 : 575 + g.z * 55
-  const sc = front ? 0.89 - g.botZ * 0.035 : 0.99 + g.z * 0.098
+  const x = front ? 640 + g.botX * 210 : 640 + g.x * laneWidth(g.z)
+  const y = front ? (viewport.portrait ? 269 : 304 - 12 * (g.d.motion ? g.z : 2)) - g.botZ * 16 : footY(g.z)
+  const sc = front ? (0.84 - g.botZ * 0.03) * (viewport.portrait ? 1.18 : 1) : playerScale(g.z)
+  const { sx, sy } = courtCamera(g.z, g.d.motion)
+  const heightScale = (sc * sx) / sy
   const sw = swings[front ? 1 : 0]
   const t = sw ? (g.time - sw.start) / 0.38 : 10
   const swing =
     t < 1
-      ? { ...sw, t, dx: clamp((sw.xy[0] - x) / sc, -96, 96), dy: clamp((sw.xy[1] - y) / sc, -148, -28) }
+      ? {
+          ...sw,
+          t,
+          dx: clamp((sw.xy[0] - x) / sc, -96, 96),
+          dy: clamp((sw.xy[1] - y) / heightScale, -148, -28),
+        }
       : null
   c.save()
   c.translate(x, y)
-  c.scale(sc, sc / (viewport.portrait ? Math.min(1.23, viewport.h / (viewport.scale * 1000)) : 1))
+  c.scale(sc, heightScale)
   if (front && g.practice) machine()
   else
     player(
@@ -390,20 +428,37 @@ function targetRing(x, z, s, color, t) {
   oval(0, 0, 5, 5, color)
   c.restore()
 }
+// Preserve the full trajectory on narrow screens when the player and ball
+// are at opposite edges. Table coordinates are unchanged inside the sidelines.
+function ballProjector(g) {
+  const { w, h, portrait } = viewport
+  const { sx, sy, half, spacing, netY } = courtCamera(g.z ?? 1, g.d?.motion)
+  const center = w / 2 + g.x * (spacing - half)
+  const margin = 22 * Math.max(sx, Math.min(0.5, viewport.w / 750))
+  const left = 640 + (margin - center) / sx,
+    right = 640 + (w - margin - center) / sx
+  const bottom = 341 + ((portrait ? 0.775 : 0.89) * h - margin - netY) / sy
+  const soften = (t, hi, width) =>
+    t <= hi - width ? t : hi - width + width * Math.tanh((t - hi + width) / width)
+  return (x, z, y = 0) => {
+    const [u, v] = surface(x, z, y)
+    return [-soften(-soften(u, right, 70), -left, 70), soften(v, bottom, 75)]
+  }
+}
 function drawBall(g, f) {
+  const project = ballProjector(g)
   let x,
     y,
     z,
     col = '#ffe338'
   if (!f) {
-    x = g.server ? g.botX - 0.22 : g.x + 0.34
-    z = g.server ? -1.09 : 1.05
-    y = 0.54 + 0.046 * Math.sin(g.time * 5)
+    const hold = g.server ? { x: g.botX - 0.22, z: -1.09, y: 0.54 } : servePoint(g)
+    x = hold.x
+    z = hold.z
+    y = hold.y + 0.046 * Math.sin(g.time * 5)
     if (g.phase === 'toss') {
       const t = 1 - g.timer / 0.62
-      y = 0.52 + 4 * t * (1 - t) * 1.53
-      z = 1.13
-      x = g.x + 0.32
+      y = hold.y + 4 * t * (1 - t) * 1.47
     }
   } else {
     const b = f.ball,
@@ -417,16 +472,18 @@ function drawBall(g, f) {
       const a = position(f, Math.max(0, t - i * 0.009)),
         q = position(f, Math.max(0, t - (i - 1) * 0.009))
       c.globalAlpha = (1 - i / len) * 0.8
-      line(surface(a.x, a.z, a.y), surface(q.x, q.z, q.y), col, 18 * (1 - i / len) + 1)
+      line(project(a.x, a.z, a.y), project(q.x, q.z, q.y), col, 18 * (1 - i / len) + 1)
     }
     c.globalAlpha = 1
   }
-  const [u, v] = surface(x, z, y),
+  const [u, v] = project(x, z, y),
     r = 11 + z * 2
-  oval(...surface(x, z), r + 3, r * 0.48, '#03296266')
+  oval(...project(x, z), r + 3, r * 0.48, '#03296266')
   c.save()
   c.translate(u, v)
-  if (viewport.portrait) c.scale(1, 1 / Math.min(1.34, viewport.h / (viewport.scale * 1000)))
+  const { sx, sy } = courtCamera(g.z ?? 1, g.d?.motion)
+  const ballScale = clamp((viewport.portrait ? 0.48 : viewport.h / 790) / sx, 1, 1.45)
+  c.scale(ballScale, (ballScale * sx) / sy)
   c.save()
   c.shadowColor = col
   c.shadowBlur = 13
@@ -451,14 +508,13 @@ function drawBall(g, f) {
   c.restore()
 }
 function renderGame(g) {
-  const { w, h, dpr, scale, top, portrait } = viewport
+  const { w, h, dpr, portrait } = viewport
   c.setTransform(dpr, 0, 0, dpr, 0, 0)
   const bgWidth = Math.max(w, h * 1.778)
   const scenery = venues[g.cfg.venue || 0]
   c.fillStyle = '#fab39a'
   c.fillRect(0, 0, w, h)
-  if (scenery.naturalWidth)
-    c.drawImage(scenery, (w - bgWidth) / 2, portrait ? -h * 0.103 : 0, bgWidth, h * (portrait ? 1.105 : 1))
+  if (scenery.naturalWidth) c.drawImage(scenery, (w - bgWidth) / 2, -h * 0.1, bgWidth, h * 1.102)
   if (g.cfg.venue === 2 && g.d.motion) {
     for (let i = 0; i < 42; i++) {
       const a = Math.max(0, Math.sin(g.time * 3 + i * 7.4) - 0.8) * 4
@@ -473,23 +529,47 @@ function renderGame(g) {
     c.globalAlpha = 1
   }
   c.save()
-  c.translate(w / 2, top + scale * 341)
-  const zoom = 1 + (g.d.motion ? 0.035 * (1 - g.z) : 0)
-  c.scale(scale * zoom, scale * zoom * (portrait ? Math.min(1.34, h / (scale * 1000)) : 1))
+  const { sx, sy, netY, half, spacing } = courtCamera(g.z, g.d.motion)
+  c.translate(w / 2 + g.x * (spacing - half), netY)
+  c.scale(sx, sy)
   c.translate(-640, -341)
   if (g.time < shake) c.translate(Math.sin(g.time * 267) * 5, Math.sin(g.time * 233) * 5)
   c.lineJoin = 'round'
   c.lineCap = 'round'
+  for (const dir of [-1, 1]) {
+    line(
+      [640 + dir * laneWidth(0) * courtLimit, footY(0)],
+      [640 + dir * laneWidth(2) * courtLimit, footY(2)],
+      '#fffbe15c',
+      2,
+    )
+  }
   for (let i = 0; i < 3; i++) {
-    const y = 570 + 55 * i
+    const y = footY(i),
+      span = laneWidth(i) * courtLimit
     c.setLineDash([15, 12])
-    line([265 - i * 26, y], [1015 + i * 26, y], '#fff6dc9e', 2.6)
+    line([640 - span, y], [640 + span, y], i === g.zone ? '#fffbe1cc' : '#fff6dc80', 2.6)
     c.setLineDash([])
-    if (g.zone === i) {
-      const xx = 640 + g.x * (303 + 17 * g.z)
-      oval(xx, y + 5, 76 + g.z * 7, 14, '#fff4a05e', '#fffcaf', 3)
+    const tagX = 640 - span - ((50 / sx) * viewport.h) / 720
+    if (
+      !portrait &&
+      w / 2 + g.x * (spacing - half) + (tagX - 640) * sx > h * 0.054 &&
+      y < 341 + (h * 0.879 - netY) / sy
+    ) {
+      c.save()
+      c.translate(tagX, y)
+      c.scale(h / (720 * sx), h / (720 * sy))
+      const active = i === g.zone
+      rect(-31, -14, 62, 28, 14, active ? '#11294d' : '#793b355c')
+      label(['近台', '中台', '远台'][i], 0, 0, 16, active ? '#ffdf41' : '#fff', null)
+      c.restore()
+    }
+    for (const side of [-1, 1]) {
+      const x = 640 + side * span
+      line([x, y - 9], [x, y + 9], '#fffbe1cc', 3)
     }
   }
+  oval(640 + g.x * laneWidth(g.z), footY(g.z), 81 * playerScale(g.z), 15, '#fff4a05e', '#fffcaf', 3)
   actor(g, true)
   table()
   if (g.phase === 'in' && g.feedback && g.feedbackEnd > g.time && !g.practice) {
@@ -549,7 +629,9 @@ function renderGame(g) {
                     ? '短球 · 爆挑'
                     : f.ball.label)
     const width = 220
-    const center = f.land.x >= 0 ? 449 : 831
+    const edge = viewport.w / (2 * sx) - 118
+    const bias = (g.x * (spacing - half)) / sx
+    const center = clamp(f.land.x >= 0 ? 449 : 831, 640 - edge - bias, 640 + edge - bias)
     const y = 382
     rect(center - width / 2, y - 24, width, 55, 16, ready ? '#ffe344' : '#0b234be8', 'white', 2)
     label(hint, center, y - 2, Math.min(23, 198 / hint.length), ready ? ink : 'white', null)

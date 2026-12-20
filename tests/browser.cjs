@@ -70,9 +70,9 @@ async function check() {
       isolated.width = 1280
       isolated.height = 720
       c = isolated.getContext('2d')
-      const g = { server: 0, x: -0.34, time: 0 }
+      const g = { server: 0, x: -0.24, z: 0, time: 0 }
       drawBall(g, null)
-      const [x, y] = surface(0, 1.05, 0.54)
+      const [x, y] = surface(0, 1.33, 0.22)
       const [r, v, b, a] = c.getImageData(x, y, 1, 1).data
       c = mainContext
       return a === 255 && r > 240 && v > 226 && b > 158
@@ -192,6 +192,9 @@ async function check() {
     [320, 568],
     [390, 844],
     [812, 375],
+    [568, 320],
+    [1024, 768],
+    [900, 900],
     [768, 1024],
     [1280, 720],
     [1600, 900],
@@ -211,11 +214,46 @@ async function check() {
         issues.push('menu/footer')
       const testGame = new Match({ mode: 'quick' }, data)
       play.hidden = false
+      resize()
       testGame.start()
-      ui(testGame)
-      const right = play.querySelector('[data-do="move:d"]'),
-        moreButton = play.querySelector('[data-do="more"]')
-      if (overlaps(right, moreButton)) issues.push('right/more')
+      for (const extended of [false, true]) {
+        more = extended
+        lastControls = ''
+        ui(testGame)
+        const right = play.querySelector('[data-do="move:d"]')
+        const moreButton = play.querySelector('[data-do="more"]')
+        if (overlaps(right, moreButton)) issues.push('right/more')
+        const buttons = [...controls.querySelectorAll('button')].map((el) => el.getBoundingClientRect())
+        if (buttons.some((r) => r.left < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight))
+          issues.push('buttons outside')
+        const safeY = Math.min(...buttons.map((r) => r.top))
+        for (const motion of [false, true]) {
+          game = testGame
+          data.motion = motion
+          let prev = 0
+          for (const depth of [0, 0.25, 0.5, 1, 1.5, 1.75, 2]) {
+            const camera = courtCamera(depth, motion)
+            const { feet, spacing, netY, sy, sx, half } = camera
+            if (feet <= prev || feet + 15 * playerScale(depth) * sy > safeY)
+              issues.push('depth/controls ' + depth)
+            if (feet <= netY + sy * (609 - 341)) issues.push('player inside table')
+            prev = feet
+            for (const side of [-1, 0, 1]) {
+              game.x = side * courtLimit
+              game.z = depth
+              const x = innerWidth / 2 + game.x * spacing
+              const drag = courtPoint(x, feet)
+              if (Math.abs(drag.x - game.x) > 0.002 || Math.abs(drag.z - depth) > 0.002) issues.push('drag')
+              if (Math.min(x, innerWidth - x) < 115 * playerScale(depth) * sx) issues.push('player outside')
+              const [u, v] = ballProjector(game)(-side * 1.48, 2.32, 0.21)
+              const bx = innerWidth / 2 + game.x * (spacing - half) + (u - 640) * sx
+              const by = netY + (v - 341) * sy
+              if (bx < 0 || bx > innerWidth || by > safeY) issues.push('wide ball outside')
+            }
+          }
+        }
+      }
+      game = null
       play.hidden = true
       for (const page of [
         'quick',
@@ -244,7 +282,7 @@ async function check() {
     assert.deepEqual(overflow, [], width + 'px 溢出 ' + JSON.stringify(overflow))
   }
   assert.deepEqual(errors, [])
-  console.log('✓ 六种窗口尺寸页面溢出检查，无浏览器错误')
+  console.log('✓ 九种尺寸下检查跑位、拖动、来球及普通和进阶按键，无浏览器错误')
 }
 check()
   .catch((e) => {

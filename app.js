@@ -652,7 +652,7 @@ function ui(g) {
       ready && !g.server
         ? serves
         : more
-          ? { o: '放高球', h: '侧削', y: '拱 / 劈', n: '撇', m: '刮', b: '快撕', p: '高吊', v: '侧身' }
+          ? { o: '放高球', h: '侧削', y: '拱/劈', n: '撇', m: '刮', b: '快撕', p: '高吊', v: '侧身' }
           : { j: '加转削', k: '不转削', l: '反攻', i: '爆挑', u: '放短' }
     controls.className =
       (g.tutorial && inPlay

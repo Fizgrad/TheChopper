@@ -105,8 +105,8 @@ test('所有手法在落点触台，过网不穿网', () => {
       assert(g.f.ball.flipUsed)
     }
     const f = g.f
-    assert(Math.abs(position(f, f.bounce * 0.28).y) < 1e-8)
-    assert(position(f, f.bounce * 0.28).z > 0 && position(f, f.bounce).z < 0)
+    assert(Math.abs(position(f, f.bounce * f.firstBounce).y) < 1e-8)
+    assert(position(f, f.bounce * f.firstBounce).z > 0 && position(f, f.bounce).z < 0)
   }
 })
 test('每两分交换、10 平后轮发、净胜两分和决胜局', () => {
@@ -289,4 +289,59 @@ test('同样的来球，下降期切削的转速高于上升期', () => {
   assert.equal(early.timing, '上升期')
   assert.equal(late.timing, '下降期')
   assert(Math.abs(late.spin) > Math.abs(early.spin))
+})
+test('退台后大角球继续向外飞，左右两侧均可跑到边线外', () => {
+  for (const side of [-1, 1]) {
+    const g = create({ mode: 'lab' })
+    g.d.assist = false
+    g.botX = -side * 0.68
+    g.launch(1, aiFeed('爆冲'), side * 0.92)
+    g.z = 0
+    const near = side * g.contactX
+    g.z = 2
+    const far = side * g.contactX
+    assert(far > near + 0.2 && far > 1.2)
+    g.keys.add(side === 1 ? 'd' : 'a')
+    for (let i = 0; i < 70; i++) g.run(0.01)
+    assert.equal(g.x * side, 1.58)
+    g.keys.clear()
+    while (g.f.t < 0.96) g.run(0.01)
+    g.input('j')
+    g.run(0.015)
+    assert.equal(g.phase, 'out')
+  }
+})
+test('发球站位与第一跳均合法，手动退台可覆盖辅助回位', () => {
+  const g = create()
+  assert.equal(g.zone, 0)
+  g.keys.add('s')
+  for (let j = 0; j < 75; j++) g.run(0.01)
+  g.keys.clear()
+  assert.equal(g.zone, 2)
+  g.start()
+  const p = position(g.f, g.f.firstBounce * g.f.bounce)
+  assert(p.z <= 1 && p.z > 0 && Math.abs(p.y) < 0.0001)
+  while (g.phase === 'out') g.run(0.01)
+  assert.equal(g.zone, 2)
+  const auto = create()
+  auto.start()
+  while (auto.phase === 'out') auto.run(0.01)
+  assert.equal(auto.zone, 1)
+})
+test('左右场外发球的第一跳仍在己方半台，第二跳落在对方半台', () => {
+  for (const x of [-1.58, 1.58])
+    for (const z of [0, 1, 2])
+      for (const aim of [-1, 1])
+        for (const key in serves) {
+          const g = create()
+          Object.assign(g, { x, z, aim })
+          g.start(key)
+          while (g.phase === 'toss') g.run(0.01)
+          const f = g.f
+          const first = position(f, f.firstBounce * f.bounce)
+          const second = position(f, f.bounce)
+          assert(Math.abs(first.x) < 1 && first.z > 0 && first.z < 1 && Math.abs(first.y) < 1e-8)
+          assert(Math.abs(second.x) < 1 && second.z < 0 && second.z > -1 && Math.abs(second.y) < 1e-8)
+          assert(position(f, (f.bounce * f.from.z) / (f.from.z - f.land.z)).y > 0.319)
+        }
 })

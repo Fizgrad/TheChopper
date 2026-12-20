@@ -1207,7 +1207,7 @@ kbd {
 }
 @media (max-aspect-ratio: 108/100) {
   #play {
-    font-size: clamp(10px, 2.75vw, 17px);
+    font-size: clamp(10px, min(2.75vw, 1.55vh), 17px);
   }
   .hudtop {
     top: 2.2%;
@@ -1242,7 +1242,7 @@ kbd {
     bottom: 3%;
   }
   .aim {
-    bottom: 17%;
+    bottom: calc(4.4% + 9.3em);
     font-size: 0.84em;
   }
   .action {
@@ -1261,11 +1261,11 @@ kbd {
   }
   .ready,
   .point {
-    top: 49%;
+    top: 37.5%;
   }
   .readout {
     top: 16%;
-    font-size: 0.84em;
+    font-size: 0.76em;
     padding: 0.36em 0.7em;
   }
   .readout svg {
@@ -1275,25 +1275,6 @@ kbd {
 @media (max-height: 520px) and (orientation: landscape) {
   #play {
     font-size: 1.29vw;
-  }
-  .actions {
-    bottom: 3%;
-    grid-template-columns: repeat(3, 5.4em);
-  }
-  .action {
-    height: 3.72em;
-  }
-  .movePad button {
-    height: 2.8em;
-  }
-  .loadout {
-    bottom: 33%;
-  }
-  .aim {
-    bottom: 23%;
-  }
-  .readout {
-    top: 17%;
   }
   .score small {
     font-size: 0.82em;
@@ -1313,10 +1294,6 @@ kbd {
   margin-right: 0.77em;
 }
 @media (max-aspect-ratio: 108/100) {
-  .ready,
-  .point {
-    top: 45%;
-  }
   .ready {
     font-size: 0.92em;
   }
@@ -1400,9 +1377,6 @@ kbd {
   .loadout,
   .gameTools {
     top: 11.3%;
-  }
-  .aim {
-    bottom: 18%;
   }
 }
 @media (orientation: landscape) and (max-height: 540px) {
@@ -1488,8 +1462,98 @@ kbd {
     transform: translate(-4rem, 106vh) rotateX(780deg) rotate(400deg);
   }
 }
-@media (min-aspect-ratio: 108/100) {
-  .ready {
-    top: 46%;
+
+/* Leave the entire baseline clear for wide forehand and backhand saves. */
+@media (aspect-ratio > 108/100) {
+  #controls {
+    top: auto;
+    height: 10.2%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.3em;
+    padding: 0 1.8%;
+    background: linear-gradient(180deg, #183f6aef, #0b234bf5);
+    border-top: 0.18em solid #fff;
+    font-size: min(1.16vw, 2.22vh);
+  }
+  .actions,
+  .movePad,
+  .aim {
+    position: static;
+    display: flex;
+    align-items: center;
+    gap: 0.4em;
+  }
+  .actions {
+    margin-left: auto;
+  }
+  .movePad button,
+  .action,
+  .action:last-child:nth-child(7) {
+    position: static;
+    flex-direction: row;
+    gap: 0.35em;
+    height: 3.15em;
+    padding: 0.06em 0.68em 0.24em;
+    width: auto;
+    white-space: nowrap;
+  }
+  .movePad button {
+    width: 3.9em;
+  }
+  .aim {
+    padding: 0.31em 0.56em;
+    font-size: 0.95em;
+  }
+  .loadout {
+    top: 3%;
+    bottom: auto;
+    left: 2.2%;
+  }
+  .readout {
+    top: 15%;
+    left: 2.2%;
+  }
+  .ready,
+  .point {
+    top: 36%;
+  }
+  .lesson {
+    bottom: 12%;
+  }
+  .more .action {
+    padding-inline: 0.43em;
+  }
+}
+@media (108/100 < aspect-ratio <= 14/10) {
+  #controls {
+    font-size: 1.21vw;
+    gap: 0.6em;
+  }
+  .loadout {
+    top: 14.5%;
+    left: 1%;
+  }
+  .readout {
+    top: 23%;
+    left: 1%;
+  }
+}
+@media (max-aspect-ratio: 108/100) {
+  .more .actions {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    width: min(61%, 28em);
+    gap: 0.36em;
+  }
+  .more .action {
+    font-size: 0.94em;
+    height: 4.5em;
+    white-space: nowrap;
+  }
+}
+@media (aspect-ratio > 108/100) {
+  .hudtop {
+    font-size: min(1em, 2.05vh);
   }
 }

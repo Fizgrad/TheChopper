@@ -1,5 +1,7 @@
 'use strict'
 // Table coordinates: x ±1 at sidelines, z ±1 at end lines. Positive z faces the player.
+// X is measured in half-table widths. Include the run-out beyond both sidelines.
+const courtLimit = 1.58
 const shots = {
   j: '加转削',
   k: '不转削',
@@ -174,25 +176,36 @@ function aiFeed(name) {
   return makeShot(name, ...feedspec[name], { chance: name === '机会球', body: name === '追身' })
 }
 // A serve bounces on both halves. Other shots have one bounce and a spin-dependent rebound.
+function servePoint(g) {
+  const hand = g.x > 0.94 ? -0.24 : 0.24
+  return { x: g.x + hand, y: 0.22, z: 1.33 + 0.48 * g.z }
+}
 function position(f, t) {
   const { from, to, ball, dir, land, bounce } = f
   // Slow the last part of the rebound near the player, without discontinuities on a late return.
   if (dir === 1 && t > 0.9) t = 0.9 + 0.18 * (1 - Math.exp(-5.56 * (t - 0.9)))
+  const first = f.firstBounce ?? 0.28
   const q = t / bounce,
     u = (t - bounce) / (1 - bounce)
   let x, y, z
   if (q <= 1) {
     z = mix(from.z, land.z, q)
     x = mix(from.x, land.x, q) + (Math.sin(q * Math.PI) * ball.side) / 21000
-    if (ball.serving && q < 0.28) {
-      const a = q / 0.28
+    // Steer wide-angle serves back onto the server's half before crossing the net.
+    if (ball.serving) {
+      const raw = mix(from.x, land.x, first) + (Math.sin(first * Math.PI) * ball.side) / 21000
+      const correction = clamp(raw, -0.92, 0.92) - raw
+      x += correction * (q < first ? q / first : (1 - q) / (1 - first))
+    }
+    if (ball.serving && q < first) {
+      const a = q / first
       y = from.y * (1 - a) + a * (1 - a) * 0.48
     } else {
-      const a = ball.serving ? (q - 0.28) / 0.72 : q
+      const a = ball.serving ? (q - first) / (1 - first) : q
       const height = ball.serving ? 0 : from.y
       // Raise a short touch just enough to clear the tape at z=0.
       const cross = from.z / (from.z - land.z)
-      const net = ball.serving ? (cross - 0.28) / 0.72 : cross
+      const net = ball.serving ? (cross - first) / (1 - first) : cross
       const clearance = (0.355 - height * (1 - net)) / (4 * net * (1 - net))
       y = height * (1 - a) + 4 * a * (1 - a) * Math.max(clearance, ball.arc)
     }
@@ -267,11 +280,14 @@ class Match {
     )
   }
   get inputAt() {
-    return this.f?.ball.depth < 0.44 ? 0.79 : [0.76, 0.88, 1][this.zone]
+    return this.f?.ball.depth < 0.44 ? 0.79 : 0.75 + 0.125 * this.z
+  }
+  get contactX() {
+    return position(this.f, this.inputAt).x
   }
   get window() {
     if (!this.f) return 0.2
-    const back = this.f.to.x < this.x
+    const back = this.contactX < this.x
     const r = rubber(this.d.kit, this.flip, back)
     const pressure = this.f.ball.punish ? 0.66 : 1
     const spinTax = Math.max(0, this.f.ball.spin - 2500) * (r.type === '反胶' ? 0.000041 : 0.00001)
@@ -308,8 +324,10 @@ class Match {
     this.botZ = 1
     this.botX = 0.2
     this.x = -0.28
-    this.z = this.drill === 1 ? 0 : 1
+    this.z = this.drill === 1 || this.server === 0 ? 0 : 1
     this.aim = 0
+    this.serveMoved = false
+    this.placed = false
     this.taskSpin = ['j', 'k', 'l', 'u'][this.trials % 4]
     this.target = this.trials % 2 ? -0.75 : 0.75
     this.notice = ''
@@ -386,8 +404,8 @@ class Match {
       before = f.t
     f.t += dt / f.duration
     if (this.tutorial && this.phase === 'in') f.t = Math.min(f.t, this.inputAt)
-    if (f.ball.serving && before < f.bounce * 0.28 && f.t >= f.bounce * 0.28)
-      this.emit('bounce', position(f, f.bounce * 0.28))
+    if (f.ball.serving && before < f.bounce * f.firstBounce && f.t >= f.bounce * f.firstBounce)
+      this.emit('bounce', position(f, f.bounce * f.firstBounce))
     if (before < f.bounce && f.t >= f.bounce) this.emit('bounce', f.land)
     if (this.phase === 'out') {
       if (f.t >= 1) this.reply()
@@ -398,7 +416,7 @@ class Match {
       const { key, early } = this.queue
       this.queue = null
       const err = Math.max(0, f.t - t, early - this.window * 0.72)
-      const gap = distance(this.x, position(f, Math.min(f.t, 1)).x)
+      const gap = distance(this.x, position(f, f.t).x)
       const rescue = key === 'o'
       if (f.ball.depth < 0.44 && this.zone !== 0) {
         this.message('短球！向前上台')
@@ -441,17 +459,23 @@ class Match {
       auto = (this.d.assist || this.tutorial) && incoming
     const short = incoming && this.f.ball.depth < 0.44
     const foot = this.d.skills[0]
-    const v = (2.85 + 0.23 * foot) * (0.72 + 0.0028 * this.stamina)
+    const v = (3.22 + 0.23 * foot) * (0.72 + 0.0028 * this.stamina)
     const target = this.pointer
+    if (dz || target) this.serveMoved = true
     const recover = this.d.assist && this.phase === 'out' && this.f.t > 0.38
-    const goal =
-      target?.x ??
-      (recover ? clamp(this.x, -0.3, 0.3) : auto ? this.f.to.x + (this.f.to.x < 0 ? 0.29 : -0.29) : this.x)
-    const near = target?.z ?? (auto && short ? 0 : this.z)
+    let goal = this.x
+    if (target) goal = target.x
+    else if (auto) {
+      const contact = this.contactX
+      goal = contact + (contact < 0 ? 0.26 : -0.26)
+    } else if (recover && !this.placed) goal = clamp(this.x, -0.3, 0.3)
+    if (lr || target) this.placed = true
+    const near =
+      target?.z ?? (auto && short ? 0 : recover && this.f.ball.serving && !this.serveMoved ? 1 : this.z)
     const dx = lr ? v * dt * lr : clamp(goal - this.x, -v * dt, v * dt)
     const step = v * dt * (short && foot >= 2 ? 1.65 : 1.1)
     const diff = dz ? dz * step : clamp(near - this.z, -step, step)
-    const x = clamp(this.x + dx, -1.17, 1.17),
+    const x = clamp(this.x + dx, -courtLimit, courtLimit),
       z = clamp(this.z + diff, 0, 2)
     const travel = distance(x, this.x) + distance(z, this.z) * 0.72
     this.x = x
@@ -472,10 +496,16 @@ class Match {
   launch(dir, ball, x) {
     const from = this.f
       ? position(this.f, this.f.t)
-      : { x: dir > 0 ? this.botX - 0.22 : this.x + 0.32, y: 0.52, z: -dir * 1.13 }
+      : dir > 0
+        ? { x: this.botX - 0.22, y: 0.52, z: -1.13 }
+        : servePoint(this)
     const short = ball.depth < 0.44
     const land = { x: clamp(x, -0.95, 0.95), y: 0, z: dir * ball.depth }
-    const to = { x: land.x * 1.11, z: dir * (short ? 0.92 : 1.68) }
+    // Wide cross-court loops keep travelling sideways after the bounce.
+    const runout = dir > 0 && !short
+    const to = runout
+      ? { x: clamp(land.x + 0.43 * (land.x - from.x), -1.48, 1.48), z: 2.32 }
+      : { x: land.x * 1.11, z: dir * (short ? 0.92 : 1.68) }
     const duration =
       (dir > 0 ? 1.84 - 0.009 * ball.speed - 0.123 * this.diff : 1.18 - 0.006 * ball.speed) +
       (ball.arc > 0.8 ? 0.22 : 0)
@@ -488,8 +518,10 @@ class Match {
       duration: clamp(duration, 0.46, 2.2),
       land,
       bounce: short ? 0.56 : 0.62,
+      firstBounce: ball.serving ? Math.max(0.28, (Math.abs(from.z) - 0.82) / Math.abs(from.z - land.z)) : 0,
     }
     this.phase = dir > 0 ? 'in' : 'out'
+    if (!ball.serving) this.placed = false
     this.queue = null
     this.rally++
     this.notice = ''
@@ -501,7 +533,7 @@ class Match {
       kit = this.d.kit
     const back =
       ['i', 'b', 'y', 'm', 'n'].includes(key) ||
-      (!serving && !['l', 'v', 'p'].includes(key) && this.f.to.x < this.x)
+      (!serving && !['l', 'v', 'p'].includes(key) && this.contactX < this.x)
     const b = strike({
       key,
       zone: this.zone,
