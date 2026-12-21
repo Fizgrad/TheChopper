@@ -523,6 +523,7 @@ function prepareRival(g, f) {
 }
 // A serve bounces on both halves. Other shots have one bounce and a spin-dependent rebound.
 function servePoint(g, front = false) {
+  if (front && g.duel) return { x: g.botX - 0.24, y: 0.22, z: -1.33 - 0.48 * g.botZ }
   if (front) return { x: g.botX - 0.22, y: 0.52, z: -1.13 }
   return { x: g.x + 0.24, y: 0.22, z: 1.33 + 0.48 * g.z }
 }
@@ -541,7 +542,11 @@ function serveX(f, z) {
   // derivative has the sign of dx + r*origin + bend*(2p - 1 - r*p²).
   const r = (depthScale * span) / (1 - depthScale * from.z)
   const room = (v, factor) => Math.abs(v) / (v * ball.side < 0 ? factor : 1)
-  const limit = 0.85 * Math.min(room(dx, 2 * end - 1), room(dx + r * origin, 2 * end - 1 - r * end * end))
+  let limit = 0.85 * Math.min(room(dx, 2 * end - 1), room(dx + r * origin, 2 * end - 1 - r * end * end))
+  if (f.duel) {
+    const other = (-depthScale * span) / (1 + depthScale * from.z)
+    limit = Math.min(limit, 0.85 * room(dx + other * origin, 2 * end - 1 - other * end * end))
+  }
   const bend = clamp(ball.side / 9000, -limit, limit)
   // From outside the sideline, ease onto a legal line before the first
   // bounce. The correction and its slope both vanish at table contact.
@@ -550,7 +555,13 @@ function serveX(f, z) {
   const x = mix(from.x - extra, land.x, p) + bend * p * (p - 1)
   return x + extra * Math.max(0, 1 - p / first) ** 2
 }
-function position(f, t) {
+// Both cameras sample the striker's curve. Rebuilding a reversed path would
+// also reverse the time-dependent wobble and the serve's perspective limit.
+function opposite(p) {
+  return { x: -p.x, y: p.y, z: -p.z }
+}
+function position(f, t, intercept = f.intercept) {
+  if (f.mirror) return opposite(position(f.mirror, t, intercept))
   const { from, to, ball, dir, land, bounce } = f
   // A misread by the opponent has its own flight, without a legal table bounce.
   if (ball.fault) {
@@ -564,10 +575,10 @@ function position(f, t) {
     }
   }
   // Ease through the contact plane so late input stays close to the racket.
-  if (f.intercept != null && t > f.intercept)
-    t = f.intercept + 0.072 * (1 - Math.exp(-(t - f.intercept) / 0.072))
+  if (intercept != null && t > intercept)
+    t = intercept + 0.072 * (1 - Math.exp(-(t - intercept) / 0.072))
   // Slow the last part of the rebound near the player, without discontinuities on a late return.
-  if (dir === 1 && t > 0.9) t = 0.9 + 0.18 * (1 - Math.exp(-5.56 * (t - 0.9)))
+  if ((dir === 1 || f.duel) && t > 0.9) t = 0.9 + 0.18 * (1 - Math.exp(-5.56 * (t - 0.9)))
   const first = f.firstBounce ?? 0.28
   const q = t / bounce,
     u = (t - bounce) / (1 - bounce)
@@ -1066,6 +1077,9 @@ class Match {
     if (remaining > 0) this.walk(remaining, 1, true)
     this.moving = Math.abs(this.x - beforeX) + Math.abs(this.z - beforeZ) > 0.002
     this.step(0, this.x - beforeX, beforeZ - this.z, dt)
+    this.moveRival(dt)
+  }
+  moveRival(dt) {
     const oldX = this.botX,
       oldZ = this.botZ
     const run = this.f?.run

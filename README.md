@@ -1,14 +1,38 @@
 # TheChopper · 削球手
 
-一款中文 Q 版单人乒乓球游戏。退到远台，用长胶借对方的上旋削回重下旋，再送一板不转。对手读转失误冒高时，正手反攻。对手突然摆短时，冲到近台反手爆挑。
+一款中文 Q 版乒乓球游戏，支持单人生涯和双人局域网对战。退到远台，用长胶借对方的上旋削回重下旋，再送一板不转。对手读转失误冒高时，正手反攻。对手突然摆短时，冲到近台反手爆挑。
 
-[在线游玩](https://fizgrad.github.io/TheChopper/) · [直接挑战巴黎决赛](https://fizgrad.github.io/TheChopper/#paris) · [双视角动作慢放](https://fizgrad.github.io/TheChopper/docs/strokes.html) · [主菜单截图](./docs/menu.jpg) · [训练场截图](./docs/coach.jpg) · [回球点变绿](./docs/rally.jpg) · [回球落台](./docs/landing.jpg)
+[在线游玩](https://fizgrad.github.io/TheChopper/) · [局域网双人对战](https://fizgrad.github.io/TheChopper/#lan) · [直接挑战巴黎决赛](https://fizgrad.github.io/TheChopper/#paris) · [双视角动作慢放](https://fizgrad.github.io/TheChopper/docs/strokes.html) · [主菜单截图](./docs/menu.jpg) · [训练场截图](./docs/coach.jpg) · [回球点变绿](./docs/rally.jpg) · [回球落台](./docs/landing.jpg)
 
 ## 开始游戏
 
-双击 [TheChopper.html](./TheChopper.html) 即可离线游玩。单文件版已经包含美术、字体、样式、逻辑和音效，不需要安装依赖或连接服务器。开发时也可直接打开 [index.html](./index.html)。
+双击 [TheChopper.html](./TheChopper.html) 即可离线游玩单人模式。单文件版已经包含美术、字体、样式、逻辑和音效。开发时也可直接打开 [index.html](./index.html)。
 
 开局只掌握 **J 反手削球** 和 **L 正手拉球**。按空格基础开球或准备接发。第一次玩建议点「训练场 → 入门教学」，用这两招练习左右移动和上台。球会在回球点等你。之后可以直接挑战休闲级林焰，或向周教练学新招。想慢一点可以在设置里选 0.75 倍速。
+
+## 局域网对战
+
+1. 两人连接同一 Wi-Fi 或有线局域网，分别打开[配对页](https://fizgrad.github.io/TheChopper/#lan)。也可以在首页点「局域网对战」。
+2. 输入相同的 **6 位数字**。也可以一人点「随机生成配对码」，另一人照着输入。填满即配对，配对成功后自动进入球场。每个房间限两人。
+3. 看名字旁的黄点确认发球权。红方先发，按空格或点「发球」。接发方可以提前跑位。手机点地移动，键盘用 WASD。回球点变绿后，用反手削球或正手拉球回击。
+
+每局打到 11 分，净胜两分。每两分换发，10 平后每分换发。双方都从自己身后看球，左右落点按各自视角显示。各用自己的球拍、技能、已学招式和操作设置，球速固定为 1 倍。好友局不消耗精力，不发奖励，不影响生涯战绩和世界积分。任一方可暂停，双方都同意再战时交换先发。退出或断线后重新配对开新局。
+
+![双人局域网对战配对页](./docs/lan.jpg)
+
+**网页版与单文件版**在输入六位码后使用 [PeerJS Cloud](https://peerjs.com/peerserver) 协助配对，需要互联网连接。浏览器通过 WebRTC 直连，关闭 STUN 和 TURN。仅交换对局所需的消息，不发送昵称、存档或配对码明文。配对码用于找到球友，请只告诉一起玩的人。若配对服务不可用、浏览器不支持直连或 Wi-Fi 开启了设备隔离，可以改用允许设备互访的网络和下面的本地球馆。
+
+### 断网也能玩的本地球馆
+
+用一台装有 Node.js 20 或更高版本的电脑下载项目。首次联网时在项目目录运行 `npm ci --omit=dev` 安装依赖。之后不需要外网。
+
+```sh
+npm run lan
+```
+
+两台设备都在浏览器中打开终端显示的同一个局域网地址，例如 `http://192.168.1.23:8765/`，再输入同一配对码。电脑会在本地转发双方的比赛消息。两台设备应使用同一种配对方式。本地球馆与 GitHub Pages 的浏览器存档各自独立，需要沿用球拍和学习记录时可以在「球员档案」导出、导入存档。
+
+请在可信的局域网内使用，保持电脑运行。若端口占用，可用 `npm run lan -- 8790` 换端口。结束时在终端按 Ctrl+C。房间只在内存中存在，电脑关闭服务后消失。
 
 ## 巴黎 2003 · 经典决赛
 
@@ -167,13 +191,13 @@
 
 旧版存档保留属性、装备、战绩和生涯进度。没有课程记录的存档从 J 和 L 开始，旧的辅助追球设置不再生效。新学的技术随存档一同导出。
 
-这是本地单人对 AI 版本。进度在结算和设置更改后写入当前浏览器的 localStorage，键为 `TheChopper.v1`。对局中途退出会放弃本场结果。无痕窗口、受限的本地文件权限、清理浏览器数据、移动文件或换浏览器都可能导致存档不可用。迁移前请先导出备份。开发入口和单文件版的存储空间也可能分开。
+单人模式进度和设备设置写入当前浏览器的 localStorage，键为 `TheChopper.v1`。对局中途退出会放弃本场结果。无痕窗口、受限的本地文件权限、清理浏览器数据、移动文件或换浏览器都可能导致存档不可用。迁移前请先导出备份。开发入口和单文件版的存储空间也可能分开。
 
 采用六维离散球态和分段弧线模型。球速、转速、下沉、战术效果和器材切面以游戏内比较为目的，未做实物标定。比赛时间和响应窗口为可玩性做了调整。对手误判造成的下网或出界会单独演示球路。回球落台后，系统不会再随机判这板强攻失误。
 
 ## 开发与验证
 
-使用原生 JavaScript、HTML Canvas 2D、SVG、CSS 和 Web Audio，运行时无第三方依赖。Node.js 20 及以上可以执行以下命令。
+使用 JavaScript、HTML Canvas 2D、SVG、CSS 和 Web Audio。联网配对使用随包提供的 [PeerJS 1.5.5](./assets/peer.js)，文件开头保留 MIT 许可。本地球馆使用 ws。Node.js 20 及以上可以执行以下命令。
 
 ```sh
 npm test
@@ -181,15 +205,21 @@ npm run build
 npm ci
 npm run test:browser
 npm run test:bundle
+npm run test:lan
 ```
 
 前两项不需要安装依赖。浏览器测试需要 playwright-core 和本机 Chrome，默认路径为 `/usr/bin/google-chrome`，可用 `CHROME` 环境变量指定其他路径。测试使用一次性浏览器配置，覆盖真实按键和触摸事件，并在长赛事中加速推进回合。
+
+`npm run test:lan` 启动临时本地球馆，用三个独立浏览器验证同码配对、不同房间隔离、拒绝第三人、触屏与键盘相持、发球轮换、完整 11 分比赛、再战及退出。可用 `node tests/lan.cjs TheChopper.html` 或 `node tests/lan.cjs https://fizgrad.github.io/TheChopper/#lan` 验证实际联网配对和直连。
 
 | 文件 | 职责 |
 | --- | --- |
 | model.js | 对手、课程、技能、器材、赛事、奖励与存档 |
 | tour.js | 巡回赛程、对阵表、积分明细、晋级结算 |
 | engine.js | Match 对局状态机、球路计算、AI 和计分 |
+| duel.js | 双人击球、镜像球路、手动跑位和逐分同步 |
+| lan.js / lanlink.js | 配对界面、WebRTC 或本地 WebSocket 连接、暂停与再战 |
+| lan-server.cjs | 可选的局域网静态文件服务和双人房间 |
 | motion.js | 站位、重心转移、引拍与随挥、手臂和球拍的位置 |
 | demo.js | 示范的球路、分解动作、正背视角、播放和逐帧定位 |
 | venue.js | 场馆构图、木地板、赛场围挡与地面透视 |

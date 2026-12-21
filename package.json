@@ -4,12 +4,17 @@
   "description": "TheChopper · Q 版削球手生涯",
   "private": true,
   "scripts": {
+    "lan": "node lan-server.cjs",
     "build": "node build.cjs",
-    "test": "node tests/engine.cjs && node tests/world.cjs && node tests/tactics.cjs && node tests/motion.cjs && node tests/sound.cjs && node tests/replay.cjs",
+    "test": "node tests/engine.cjs && node tests/world.cjs && node tests/tactics.cjs && node tests/motion.cjs && node tests/sound.cjs && node tests/replay.cjs && node tests/duel.cjs",
+    "test:lan": "node tests/lan.cjs",
     "test:browser": "node tests/browser.cjs && node tests/bindings.cjs && node tests/tour.cjs",
     "test:bundle": "node tests/browser.cjs TheChopper.html && node tests/bindings.cjs TheChopper.html && node tests/tour.cjs TheChopper.html"
   },
   "devDependencies": {
     "playwright-core": "1.66.1"
+  },
+  "dependencies": {
+    "ws": "8.23.4"
   }
 }

@@ -180,10 +180,10 @@ function drawArm(shoulder, elbow, hand, color, bat, palm = 0) {
     c.restore()
   }
 }
-function player(t, front, id, p, flip, exhaust, twiddle, edge) {
+function player(t, front, id, p, flip, exhaust, twiddle, edge, uniform) {
   const rival = id === rivals.length ? coach : rivals[id]
-  const color = front ? rival[3] : '#ed3240'
-  const hair = front ? rival[4] : '#19233e'
+  const color = uniform?.[1] ?? (front ? rival[3] : '#ed3240')
+  const hair = uniform?.[2] ?? (front ? rival[4] : '#19233e')
   const twist = Math.cos(twiddle * Math.PI)
   const backFace = p.cross > 0.5 ? !flip : flip
   const bat = {
@@ -475,7 +475,7 @@ function sceneEvent(g, type, arg) {
       start: g.time,
       ...strokeTarget(g, front, arg.from),
       kind: strokeStyle(b),
-      action: strokeAction(b),
+      action: strokeAction(b, g.duel && (front ? g.remoteFlip : g.flip)),
       back: !!b.back,
     }
     const delay = prepareStroke(g, front, swings[+front])
@@ -543,6 +543,19 @@ function strokeCue(g, front) {
   if (last && g.time - last.start < 0.52) return { ...last, time: g.time - last.start }
   if (front && g.phase === 'out') {
     const f = g.f
+    if (g.duel) {
+      const at = f.intercept ?? g.rivalContactTime
+      const point = position(f, at)
+      if (Math.abs(point.x - g.botX) > 0.8) return null
+      const back = point.x > g.botX
+      return {
+        ...strokeTarget(g, true, point),
+        time: Math.min(0, (f.t - at) * f.duration),
+        kind: back ? 'chop' : 'drive',
+        back,
+        waiting: true,
+      }
+    }
     // Aim the backswing relative to the final step. Otherwise the pose
     // solver can drag a still-running opponent across the court to the ball.
     const run = f.run
@@ -595,6 +608,9 @@ function strokeCue(g, front) {
 // last step of a sudden change of side before starting the outgoing flight.
 function prepareStroke(g, front, stroke) {
   const last = poses[+front]
+  // A remote stroke has already taken place. Never stall the receiver's
+  // timing window to finish a speculative backswing on the other device.
+  if (g.duel && stroke.kind !== 'serve') return 0
   if (!g.d.motion || !last || g.time - last.at > 0.09) return 0
   if (stroke.kind === 'serve' && last.name === 'ready') {
     leadIn = { elapsed: 0, duration: 0.24, front, stroke }
@@ -633,7 +649,8 @@ function matchPose(g, front) {
   const cue = strokeCue(g, front)
   const receiving = g.phase === (front ? 'out' : 'in')
   const name = receiving ? cue?.kind + '/' + !!cue?.back + '/' + !!cue?.waiting : g.phase
-  const twiddle = !front && g.time - g.lastFlip < 0.2 ? (g.time - g.lastFlip) / 0.2 : 0
+  const flippedAt = front ? g.remoteFlipAt : g.lastFlip
+  const twiddle = g.time - flippedAt < 0.2 ? (g.time - flippedAt) / 0.2 : 0
   const pose = athletePose(g.time, front, g.footwork[index], twiddle ? { ...cue, twiddle } : cue)
   let blend = previous?.blend
   if (previous?.name !== name) {
@@ -686,10 +703,11 @@ function actor(g, front, override) {
       front,
       g.coaching || g.tutorial ? rivals.length : g.ai,
       pose,
-      !front && g.flip,
+      front ? !!g.remoteFlip : g.flip,
       front ? g.aiStamina < 26 || g.stunned : g.stamina < 25,
-      !front && g.time - g.lastFlip < 0.2 ? (g.time - g.lastFlip) / 0.2 : 1,
+      Math.min(1, (g.time - ((front ? g.remoteFlipAt : g.lastFlip) ?? -1)) / 0.2),
       front ? undefined : g.d.edge,
+      g.duel ? (front ? g.rivalColor : g.color) : undefined,
     )
   }
   c.restore()

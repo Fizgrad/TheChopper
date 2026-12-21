@@ -31,6 +31,7 @@ function renderHome() {
  <nav>${[
    ['cup', '生涯模式', 'career'],
    ['bat', '快速对战', 'quick'],
+   ['duel', '局域网对战', 'lan'],
    ['whistle', '训练场', 'coach'],
    ['target', '残局挑战', 'challenges'],
  ]
@@ -85,6 +86,8 @@ const titles = {
   points: '世界积分',
   tourInfo: '巡回赛',
   quick: '快速对战',
+  lan: '局域网对战',
+  lanLost: '对局已结束',
   paris: '巴黎 2003 · 经典决赛',
   challenges: '残局挑战',
   lab: '试拍实验室',
@@ -123,8 +126,10 @@ function show(id, replace = false) {
   }
   coachState = id === 'coach' ? coachDemo($('#coachDemo'), course, preview) : null
   if (id === 'bindings') layoutEditor.wire()
+  if (id === 'lan') Lan.mount()
 }
 function back() {
+  if (screen === 'lan') Lan.close()
   if (screen === 'bindings' && layoutEditor.listening) return layoutEditor.handle('cancelKey')
   const zoom = modal.querySelector('.academy.expanded [data-view="zoom"]')
   if (zoom) return zoom.click()
@@ -146,6 +151,7 @@ function hide() {
   modal.innerHTML = ''
 }
 function leave() {
+  Lan.close()
   stopCrowd()
   cancelAnimationFrame(raf)
   game = null
@@ -252,6 +258,8 @@ function coachPage() {
   </div>`
 }
 const pages = {
+  lan: Lan.panel,
+  lanLost: Lan.lostPage,
   coach: coachPage,
   world: () => WorldTour.panel(),
   points: () => WorldTour.panel(true),
@@ -378,7 +386,7 @@ const pages = {
     )
     .join('')}
  <p class="tip">手机轻点地面跑到指定位置，再点改向。拖动时跟手，松开停步。键盘用 WASD 跑位。</p>
- <div class="caption">对局速度</div>${game?.cfg.mode === 'tour' ? '<p>巡回赛统一使用标准 1× 速度</p>' : segment(['慢速 0.75×', '标准 1×', '快速 1.2×'], [0.75, 1, 1.2].indexOf(data.speed), 'speed')}
+ <div class="caption">对局速度</div>${game?.duel || game?.cfg.mode === 'tour' ? '<p>巡回赛和局域网对战统一使用标准 1× 速度</p>' : segment(['慢速 0.75×', '标准 1×', '快速 1.2×'], [0.75, 1, 1.2].indexOf(data.speed), 'speed')}
  ${row(block('玩法说明', 'help'), block('全屏切换', 'fullscreen'))}`,
   help: () =>
     segment(['新手入门', '进阶手法', '规则与养成'], page, 'page') +
@@ -389,7 +397,8 @@ const pages = {
  <kbd>Shift</kbd>配合 WASD 跳一步，可以斜跳。手机点「跳步」后马上点地面，也可在跑动时点「跳步」。跳步消耗更多体力和重心，落地还原时移动较慢，仍能挥拍。
  <kbd>Q E R</kbd>Q 瞄左，E 瞄右，R 每板随机。键盘 ←、→、↓ 也能选落点。
  <kbd>J</kbd>反手削球，借来球上旋削出下旋。<kbd>L</kbd>正手拉球，抓机会球抢攻。<kbd>Esc</kbd>暂停或返回。</div>
- <p>对手误判时，先看他的站位，拉向另一侧空当。对手名字旁会显示这板的回击率。他勉强救起高球时可以再拉或扣杀，站稳时要防他对拉变线。</p>
+ ${!game || game.duel ? '<p>局域网对战中，双方输入相同的六位配对码就能开局。有黄点的一方发球，接发方可提前移动。按暂停会让双方一起暂停。</p>' : ''}
+ ${game?.duel ? '' : '<p>对手误判时，先看他的站位，拉向另一侧空当。对手名字旁会显示这板的回击率。他勉强救起高球时可以再拉或扣杀，站稳时要防他对拉变线。</p>'}
  <p>开局掌握 J 和 L。到训练场向周教练学新技术，学会后默认加入操作栏。在设置或暂停菜单打开「招式配置器」，可以开关招式、拖动换位和改键。</p><p>示范里点「触球」可以定格，点「放大」能逐帧查看，按对应技术键可换课对比。</p>`,
         `<h3>周教练的技术课 · 已掌握 ${data.learned.length}/${courseKeys.length}</h3><div class="guide"><kbd>C K H</kbd>正手削、不转削、侧削。交替加转与不转扰乱节奏。<kbd>O</kbd>放高球扩大扑救范围，争取时间回位。<kbd>X</kbd>抓住冒高的机会球，正手扣杀。<kbd>P B V</kbd>高吊过渡、反手快撕或弹击、侧身抢攻。<kbd>I</kbd>近台反手爆挑，倒板换反胶可拧拉。<kbd>U</kbd>中远台放短，近台反胶摆短、颗粒磕球。<kbd>Y N M</kbd>近台拱长或劈长、侧撇、刮打。<kbd>F</kbd>倒板交换正反手胶皮，再次倒板可复原。<kbd>1 2 3 4</kbd>发球时选择勾手侧下、不转、高抛急长或勾手侧上。</div>`,
         `<h3>11 分制 · 净胜两分</h3><p>每两分交换发球，10 平后每分交换。削球内战一局有效相持达 90 秒且双方总分不足 18 分时，从下一分开始轮换发球。接发方完成 13 次回击即得分。</p>
@@ -403,11 +412,11 @@ const pages = {
         ? '<a class="block replay" href="docs/strokes.html" target="_blank" rel="noopener">动作慢放 ↗</a>'
         : '',
     ),
-  pause: () =>
+  pause: () => game.duel ? Lan.pausePage() :
     `${row(block('继续对局', 'resume', true), block('招式配置器', 'bindings'), block('操作指南', 'help'))}${row(block('设置', 'settings'), game.practice ? block('调整球拍', 'shop') : '', block(game.coaching ? '退出课程' : '退出对局', 'confirm'))}`,
   confirm: () =>
-    `<p>${game.coaching ? '退出会清除本次练习的进度，已学会的技术会保留。' : '退出将放弃这次对局的成绩。'}</p>${row(block('继续对局', 'resume', true), block('确认退出', game.coaching ? 'backCoach' : 'home'))}`,
-  result: () => resultPage(),
+    `<p>${game.duel ? '退出后双方将断开连接，本场不计战绩。' : game.coaching ? '退出会清除本次练习的进度，已学会的技术会保留。' : '退出将放弃这次对局的成绩。'}</p>${row(block('继续对局', 'resume', true), block('确认退出', game.coaching ? 'backCoach' : 'home'))}`,
+  result: () => game.duel ? Lan.result() : resultPage(),
   shop: () => shopPage(),
   book: () => bookPage(),
 }
@@ -516,6 +525,13 @@ function settle(win) {
   const g = game,
     cfg = g.cfg,
     checkpoint = cfg.mode === 'classic' && cfg.chapter > 0
+  if (g.duel) {
+    outcome = { win }
+    paused = true
+    clearMovement()
+    sceneEvent(g, 'point', g.winner)
+    return show('result')
+  }
   scoreWorldMatch(data, g, win)
   let bonus = '',
     xp = win ? 65 : 30,
@@ -666,8 +682,10 @@ function start(cfg) {
   labData = null
   resize()
   lastHUD = lastControls = ''
-  const profile = cfg.mode === 'tour' ? { ...data, speed: 1 } : data
-  game = new Match(cfg, profile, (type, arg) => {
+  const profile = cfg.mode === 'tour' || cfg.mode === 'lan' ? { ...data, speed: 1 } : data
+  const MatchType = cfg.mode === 'lan' ? DuelMatch : Match
+  game = new MatchType(cfg, profile, (type, arg) => {
+    if (type === 'wire') return Lan.send('play', arg)
     if (type === 'reset') {
       sceneEvent(null, 'reset')
       return
@@ -704,8 +722,9 @@ function loop(t) {
   ui(game)
   if (!paused) raf = requestAnimationFrame(loop)
 }
-function pause() {
+function pause(remote = false) {
   if (!game || paused) return
+  if (game.duel && !remote) Lan.hold(true)
   stopCrowd()
   paused = true
   cancelAnimationFrame(raf)
@@ -713,6 +732,10 @@ function pause() {
   show('pause')
 }
 function resume() {
+  if (game?.duel && Lan.hold(false)) {
+    previous = []
+    return show('pause', true)
+  }
   hide()
   if (!game) return
   paused = false
@@ -757,6 +780,7 @@ function padButton(key, label, action) {
   return btn('<kbd>' + k + '</kbd>' + label, action, '', 'aria-label="' + name + '"')
 }
 function readyBox(g) {
+  if (g.duel) return Lan.ready(g)
   let title = g.server ? '准备接发' : '基础开球'
   let hint = g.server
     ? '对手发球，点击准备'
@@ -852,7 +876,9 @@ function ui(g) {
       : g.rally
         ? '回合　' + g.rally + ' 板'
         : levels[g.diff] + ' · ' + (g.sets[0] + g.sets[1] + 1) + ' 局'
-  const title = g.coaching
+  const title = g.duel
+    ? g.rally ? '双人 · ' + g.rally + ' 板' : '局域网 · 11 分制'
+    : g.coaching
     ? '跟练 · ' + techniques[g.course].name
     : g.tutorial
       ? '新手教学 ' + Math.min(4, g.lesson + 1) + ' / 4'
@@ -866,6 +892,7 @@ function ui(g) {
   const cue = inPlay && g.guide
   const key = [
     g.phase,
+    g.readyToServe,
     phoneLayout.matches,
     g.lesson,
     g.rally,
@@ -882,6 +909,13 @@ function ui(g) {
   if (playerBars.length === 2) {
     playerBars[0].style.width = g.stamina + '%'
     playerBars[1].style.width = g.balance + '%'
+  }
+  if (g.duel) {
+    const other = hud.querySelectorAll('.rival .meter i')
+    if (other.length === 2) {
+      other[0].style.width = g.aiStamina + '%'
+      other[1].style.width = g.rivalBalance + '%'
+    }
   }
   if (lastHUD !== key) {
     lastHUD = key
@@ -902,10 +936,10 @@ function ui(g) {
     const coverage = defense
       ? `<span class="coverage"><span>${defense.space} · </span>回击 ${Math.round(defense.rate * 100)}%</span>`
       : ''
-    hud.innerHTML = `<div class="hudtop">
-   <div class="side me"><b>${data.name}${!g.server && !practice && !guided ? ' <i class="serveDot"></i>' : ''}</b>${bar('体力', g.stamina, '#4dea9d')}${bar('重心', g.balance, '#6fcfff')}</div>
+    hud.innerHTML = `<div class="hudtop${g.duel && g.cfg.seat ? ' blueNear' : ''}">
+   <div class="side me"><b>${g.duel ? '我 · ' + g.color[0] : data.name}${!g.server && !practice && !guided ? ' <i class="serveDot"></i>' : ''}</b>${bar('体力', g.stamina, '#4dea9d')}${bar('重心', g.balance, '#6fcfff')}</div>
    <div class="score">${g.coaching ? `<strong>${g.success} / ${courseGoal}</strong>` : practice ? `<strong>${g.success} / ${g.drill >= 0 ? 8 : g.trials}</strong>` : `<span>${g.sets[0]}</span><strong>${me}</strong><em>:</em><strong>${opp}</strong><span>${g.sets[1]}</span>`}<small>${title}</small></div>
-   <div class="side rival"><b>${coverage}${practice ? '发球机' : r[0]}${g.server && !practice && !guided ? ' <i class="serveDot"></i>' : ''}</b>${guided ? '<small>' + (g.tutorial ? '入门教学' : '技术指导') + '</small>' : practice ? '<small>' + (g.drill >= 0 ? '第 ' + (g.trials + 1) + ' 球' : '自由练习') + '</small>' : bar('体力', g.aiStamina, '#4dea9d') + bar('节奏', g.rhythm, '#ffcf38')}</div>
+   <div class="side rival"><b>${coverage}${g.duel ? '球友 · ' + g.rivalColor[0] : practice ? '发球机' : r[0]}${g.server && !practice && !guided ? ' <i class="serveDot"></i>' : ''}</b>${guided ? '<small>' + (g.tutorial ? '入门教学' : '技术指导') + '</small>' : practice ? '<small>' + (g.drill >= 0 ? '第 ' + (g.trials + 1) + ' 球' : '自由练习') + '</small>' : bar('体力', g.aiStamina, '#4dea9d') + (g.duel ? bar('重心', g.rivalBalance, '#6fcfff') : bar('节奏', g.rhythm, '#ffcf38'))}</div>
    </div>
    <div class="gameTools">${round('pause', 'pause', '暂停')}${round('help', 'gamehelp', '操作指南')}</div>
    ${g.cfg.mode === 'lab' ? '<div class="readout' + (inPlay ? ' compact' : '') + '">' + labMetrics(labData, inPlay) + '</div>' : ''}
@@ -999,6 +1033,17 @@ function doAction(a) {
     return
   }
   switch (op) {
+    case 'lanRandom':
+      return Lan.random()
+    case 'lanCancel':
+      return Lan.cancel()
+    case 'lanRetry':
+      return Lan.join()
+    case 'lanAgain':
+      return Lan.again()
+    case 'lanNew':
+      leave()
+      return show('lan')
     case 'worldTab':
       show(n ? 'points' : 'world', true)
       break
@@ -1025,7 +1070,7 @@ function doAction(a) {
       if (arg === 'sound') setSound(!data.sound)
       else if (arg === 'crowd') setCrowd(!data.crowd)
       else data[arg] = !data[arg]
-      if (game?.cfg.mode === 'tour') game.d[arg] = data[arg]
+      if (game?.duel || game?.cfg.mode === 'tour') game.d[arg] = data[arg]
       refresh()
       renderHome()
       break
@@ -1040,7 +1085,7 @@ function doAction(a) {
       refresh()
       break
     case 'speed':
-      if (game?.cfg.mode === 'tour') break
+      if (game?.duel || game?.cfg.mode === 'tour') break
       data.speed = [0.75, 1, 1.2][n]
       refresh()
       break
@@ -1433,6 +1478,7 @@ modal.addEventListener('change', async (e) => {
 
 // Deep links open a preview, never a match, a lesson attempt or a save.
 if (location.hash === '#paris') show('paris')
+if (location.hash === '#lan') show('lan')
 if (location.hash === '#coach' || location.hash.startsWith('#coach/')) {
   const key = location.hash.slice(7).toLowerCase()
   const variation = Object.hasOwn(parentMove, key)

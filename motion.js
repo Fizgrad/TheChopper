@@ -13,7 +13,7 @@ function strokeStyle(ball) {
   if (ball.key === 'b') return ball.type && ball.type !== '反胶' ? 'punch' : 'drive'
   if (ball.key === 'i' || ball.key === 'm') return 'flick'
   if (['u', 'n', 'y'].includes(ball.key) || ['短球', '劈长', '侧下'].includes(ball.label)) return 'touch'
-  if (ball.chance) return 'block'
+  if (ball.chance && !ball.key) return 'block'
   if (ball.key === 'x' || ball.overhead) return 'smash'
   if (ball.key === 'p' || ball.label === '高吊') return 'loop'
   if (ball.label === '平击') return 'punch'

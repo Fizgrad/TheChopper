@@ -8,6 +8,9 @@ const html = read('index.html')
   // The cover is already embedded in the stylesheet in the offline edition.
   .replace(/<link rel="preload" as="image" [^>]+>\n/, '')
   .replace('<link rel="stylesheet" href="style.css">', () => '<style>' + read('style.css') + '</style>')
+  // The hosted edition fetches PeerJS from this repository only when pairing.
+  // Keep that same version inside the portable single-file edition.
+  .replace('<script src="lanlink.js"></script>', '<script src="assets/peer.js"></script>\n$&')
   .replace(
     /<script src="((?:assets\/)?[a-z]+\.js)"><\/script>/g,
     (_, path) => '<script>\n' + read(path) + '\n</script>',

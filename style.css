@@ -226,7 +226,7 @@ nav {
   display: grid;
   height: 46%;
   gap: 1.55vh;
-  grid-template-rows: 1.08fr repeat(3, 1fr);
+  grid-template-rows: 1.08fr repeat(4, 1fr);
   transform: skew(-7deg);
 }
 .mode,
@@ -284,6 +284,21 @@ nav {
   text-shadow: 0 0.06em #fff799;
 }
 .mode:first-child .arrow {
+  color: var(--ink);
+}
+.mode[data-do='lan'] {
+  background: linear-gradient(#b9fffb, #56e9de 76%, #1bcec8);
+  box-shadow:
+    0 0.24em 0 var(--ink),
+    inset 0 -0.32em 0 #1bafa9,
+    inset 0 0 0 0.18em #defff5,
+    0 0.45em 0.5em #0620504a;
+}
+.mode[data-do='lan'] strong {
+  letter-spacing: 0.025em;
+  text-shadow: 0 0.06em #bffffd;
+}
+.mode[data-do='lan'] .arrow {
   color: var(--ink);
 }
 footer {
@@ -3346,5 +3361,267 @@ section:has(.body[data-page='bindings']) {
   }
   .stopRow .stopCap {
     flex-basis: 3.5rem;
+  }
+}
+
+/* Two-player court */
+#modal section:has([data-page='lan']) {
+  width: min(33rem, 94vw);
+}
+.body[data-page='lan'] {
+  padding: 0;
+}
+.duelHero {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background:
+    radial-gradient(circle, #ffffff30 17%, transparent 19%) 0 0 / 0.52rem 0.52rem,
+    linear-gradient(
+      112deg,
+      #ff8553 0%,
+      #ed334d 40%,
+      #92284c 48.6%,
+      #fff 49%,
+      #ffdf47 50%,
+      #fff 51%,
+      #0e3daf 51.4%,
+      #2485ed 78%,
+      #39b9ff
+    );
+  overflow: hidden;
+  border-bottom: 0.18rem solid var(--ink);
+}
+.duelHero canvas {
+  width: 46%;
+  height: auto;
+  margin: -0.28rem -1%;
+  filter: drop-shadow(0.1rem 0.13rem 0 #fff) drop-shadow(-0.1rem -0.13rem 0 #fff);
+}
+.duelHero span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-52%, -50%) rotate(-8deg) skew(-10deg);
+  font:
+    clamp(2.9rem, 12vw, 4.35rem)/1 Title,
+    sans-serif;
+  letter-spacing: -0.055em;
+  color: #ffdc3b;
+  -webkit-text-stroke: 0.11em var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 0.055em var(--ink);
+  filter: drop-shadow(0 0.045em 0 white);
+}
+.duelBody {
+  padding: 1.2rem 1.65rem 1.1rem;
+}
+.duelTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.62rem;
+}
+.duelTitle b {
+  font-size: 1.18rem;
+  font-weight: 900;
+}
+.duelTitle small {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: #1364b4;
+}
+.duelTitle .wifi {
+  width: 1.36rem;
+  height: 1.36rem;
+}
+.duelDigits {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr) 0.14fr repeat(3, 1fr);
+  gap: clamp(0.23rem, 1.16vw, 0.42rem);
+  position: relative;
+}
+.duelDigits span {
+  display: grid;
+  place-items: center;
+  background: #e8f2ff;
+  border: 0.14rem solid #acc9ea;
+  border-bottom-width: 0.24rem;
+  border-radius: 0.7rem;
+  color: #123869;
+  height: clamp(3.15rem, 13vw, 4.2rem);
+  font:
+    clamp(1.64rem, 7vw, 2.22rem) Title,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.duelDigits span:nth-of-type(4) {
+  grid-column: 5;
+}
+.duelDigits span:empty::after {
+  content: '';
+  width: 0.38em;
+  height: 0.105em;
+  border-radius: 0.15em;
+  background: #98b5d8;
+}
+.duelDigits input {
+  position: absolute;
+  cursor: text;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  font-size: max(22px, 1.78rem);
+  user-select: text;
+  z-index: 1;
+}
+.duelDigits input:focus ~ span.next {
+  background: white;
+  border-color: #2076e1;
+  box-shadow: 0 0 0 0.2rem #3292ff30;
+}
+.duelDigits.waiting span {
+  color: #0b4488;
+  border-color: #3987df;
+  background: #fff;
+}
+#pairStatus {
+  margin: 0.8rem auto 0.65rem;
+  font-size: 0.94rem;
+  line-height: 1.5;
+  text-align: center;
+  color: #405d83;
+}
+#pairStatus.busy {
+  color: #095eb6;
+}
+#pairStatus.busy::before {
+  content: '';
+  display: inline-block;
+  width: 0.64em;
+  height: 0.64em;
+  background: #ffcc30;
+  border: 2px solid #123568;
+  border-radius: 50%;
+  vertical-align: middle;
+  margin-right: 0.45em;
+  animation: pairBounce 0.58s alternate infinite ease-in;
+}
+@keyframes pairBounce {
+  from {
+    transform: translateY(-0.38em);
+  }
+  to {
+    transform: translateY(0.14em);
+  }
+}
+#pairStatus.error {
+  color: #ac2a40;
+}
+.duelActions {
+  margin: 0.65rem 0 1.12rem;
+}
+.duelRules,
+.duelInfo {
+  text-align: center;
+  font-size: 0.84rem;
+}
+.duelInfo {
+  color: #216cba;
+  margin: 0.7rem auto 0;
+}
+.duelInfo summary {
+  cursor: pointer;
+  line-height: 1.65;
+}
+.duelInfo p {
+  text-align: left;
+  margin: 0.55rem 0;
+  font-size: 0.87rem;
+}
+.duelInfo code {
+  user-select: text;
+}
+.hudtop.blueNear .me {
+  background: linear-gradient(135deg, #184677, #0a2449 75%);
+}
+.hudtop.blueNear .rival {
+  background: linear-gradient(135deg, #af3435, #421b30 75%);
+}
+.duelWait {
+  pointer-events: none;
+}
+.duelWait small {
+  font-size: 1.04em;
+  border: 2px solid white;
+  margin: 0;
+  padding: 0.48em 1em;
+}
+@media (max-width: 430px) {
+  .duelBody {
+    padding: 1rem 0.98rem;
+  }
+  .duelRules {
+    font-size: 0.75rem;
+  }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  #modal section:has([data-page='lan']) {
+    width: min(94vw, 50rem);
+  }
+  .body[data-page='lan'] {
+    display: grid;
+    grid-template-columns: 30% 70%;
+  }
+  .duelBody {
+    padding: 0.84rem 1.25rem;
+  }
+  .duelHero {
+    flex-direction: column;
+    border-bottom: none;
+    border-right: 2px solid var(--ink);
+    background: linear-gradient(
+      155deg,
+      #ff7751,
+      #f1364d 47%,
+      #fff67d 47.5%,
+      #fff 50%,
+      #1c64cc 50.5%,
+      #239ded
+    );
+  }
+  .duelHero canvas {
+    width: auto;
+    max-width: 100%;
+    height: 9.5rem;
+    object-fit: cover;
+  }
+  .duelHero span {
+    font-size: 2.7rem;
+  }
+  .duelDigits span {
+    height: 3.25rem;
+    font-size: 2rem;
+  }
+  .duelInfo {
+    margin-top: 0.28rem;
+  }
+}
+@media (max-height: 470px) and (max-aspect-ratio: 1/1) {
+  .duelHero {
+    display: none;
+  }
+  .duelBody {
+    padding-block: 0.8rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #pairStatus.busy::before {
+    animation: none;
   }
 }
