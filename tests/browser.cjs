@@ -756,6 +756,54 @@ async function check() {
           if (!center || !farPaddle || Math.hypot(farPaddle.x - center.x, farPaddle.y - center.y) > 0.5)
             issues.push('far contact ' + ai)
         }
+        for (const reply of ['lob', 'counter', 'miss']) {
+          game = new Match(
+            { mode: 'quick', ai: 6, diff: 2 },
+            data,
+            (type, arg) => sceneEvent(game, type, arg),
+            () => 0.5,
+          )
+          game.points = [9, 10]
+          game.reset()
+          game.botX = 0.48
+          game.computer(false, true)
+          game.f.t = game.inputAt
+          game.x = game.contactX - 0.25
+          game.time = 1.7
+          game.input(reply === 'miss' ? 'q' : 'e')
+          const rolls = [reply === 'miss' ? 0.999 : 0, reply === 'lob' ? 0.999 : 0]
+          game.rand = () => rolls.shift() ?? 0.5
+          game.input('l')
+          ui(game)
+          const tag = hud.querySelector('.coverage')
+          if (!tag?.innerText.includes(Math.round(game.f.defense.rate * 100) + '%')) issues.push('rate')
+          const name = tag.parentElement
+          if (name.offsetHeight > 1.1 * parseFloat(getComputedStyle(name).lineHeight))
+            issues.push('rate wrap')
+          const f = game.f
+          game.run(f.duration * 0.98)
+          renderGame(game)
+          const cue = strokeCue(game, true)
+          if (cue.waiting !== (reply === 'miss')) issues.push('rival reach ' + reply)
+          game.run(f.duration * 0.02 + 0.0001)
+          if (reply === 'miss') {
+            if (game.winner !== 0 || game.phase !== 'point') issues.push('miss')
+            continue
+          }
+          if (!game.f.ball[reply] || cue.kind !== strokeStyle(game.f.ball)) issues.push('wrong defense')
+          ballZ = game.f.from.z
+          farPaddle = paddle = center = null
+          renderGame(game)
+          if (!center || !farPaddle || Math.hypot(farPaddle.x - center.x, farPaddle.y - center.y) > 0.5)
+            issues.push('save contact ' + reply)
+          game.x = game.contactX - 0.25
+          ui(game)
+          if (
+            controls.querySelector('[data-do="key:x"]').classList.contains('inactive') ===
+            (reply === 'lob')
+          )
+            issues.push('smash ' + reply)
+        }
       }
       drawShirt = shirt
       drawHead = head

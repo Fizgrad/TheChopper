@@ -343,7 +343,8 @@ const pages = {
  <kbd>Shift</kbd>配合 WASD 跳一步，可以斜跳。触屏点「跳步」后马上选方向。跳步消耗更多体力和重心，落地还原时移动较慢，仍能挥拍。
  <kbd>Q E R</kbd>Q 瞄左，E 瞄右，R 每板随机。键盘 ←、→、↓ 也能选落点。
  <kbd>J</kbd>反手削球，借来球上旋削出下旋。<kbd>L</kbd>正手拉球，抓机会球抢攻。<kbd>Esc</kbd>暂停或返回。</div>
- <p>开局掌握这两招。到训练场向周教练学新技术，完成后会常驻操作栏。</p>`,
+ <p>对手误判时，先看他的站位，拉向另一侧空当。对手名字旁会显示这板的回击率。他勉强救起高球时可以再拉或扣杀，站稳时要防他对拉变线。</p>
+ <p>开局掌握 J 和 L。到训练场向周教练学新技术，完成后会常驻操作栏。</p>`,
       `<h3>周教练的技术课 · 已掌握 ${data.learned.length}/${courseKeys.length}</h3><div class="guide"><kbd>C K H</kbd>正手削、不转削、侧削。交替加转与不转扰乱节奏。<kbd>O</kbd>放高球扩大扑救范围，争取时间回位。<kbd>X</kbd>抓住冒高的机会球，正手扣杀。<kbd>P B V</kbd>高吊过渡、反手快撕或弹击、侧身抢攻。<kbd>I</kbd>近台反手爆挑，倒板换反胶可拧拉。<kbd>U</kbd>中远台放短，近台反胶摆短、颗粒磕球。<kbd>Y N M</kbd>近台拱长或劈长、侧撇、刮打。<kbd>F</kbd>倒板交换正反手胶皮，再次倒板可复原。<kbd>1 2 3 4</kbd>发球时选择勾手侧下、不转、高抛急长或勾手侧上。</div>`,
       `<h3>11 分制 · 净胜两分</h3><p>每两分交换发球，10 平后每分交换。削球内战一局有效相持达 90 秒且双方总分不足 18 分时，从下一分开始轮换发球。接发方完成 13 次回击即得分。</p>
  <h3>从校园到世界</h3><p>训练每组 8 球，完成 5 球达标。训练和比赛都赚经验，升级可自由加点。闯过五站赛事赢得签名装备，解锁更多海绵厚度和赞助。</p><p>存档在本机当前浏览器中。试拍室数据为游戏模拟值，正转速表示上旋，负值表示下旋。</p>`,
@@ -814,10 +815,14 @@ function ui(g) {
         : g.winner
           ? '对手得分'
           : '得分！'
+    const defense = g.f?.defense || g.f?.saved
+    const coverage = defense
+      ? `<span class="coverage"><span>${defense.space} · </span>回击 ${Math.round(defense.rate * 100)}%</span>`
+      : ''
     hud.innerHTML = `<div class="hudtop">
    <div class="side me"><b>${data.name}${!g.server && !practice && !guided ? ' <i class="serveDot"></i>' : ''}</b>${bar('体力', g.stamina, '#4dea9d')}${bar('重心', g.balance, '#6fcfff')}</div>
    <div class="score">${g.coaching ? `<strong>${g.success} / ${courseGoal}</strong>` : practice ? `<strong>${g.success} / ${g.drill >= 0 ? 8 : g.trials}</strong>` : `<span>${g.sets[0]}</span><strong>${me}</strong><em>:</em><strong>${opp}</strong><span>${g.sets[1]}</span>`}<small>${title}</small></div>
-   <div class="side rival"><b>${practice ? '发球机' : r[0]}${g.server && !practice && !guided ? ' <i class="serveDot"></i>' : ''}</b>${guided ? '<small>' + (g.tutorial ? '入门教学' : '技术指导') + '</small>' : practice ? '<small>' + (g.drill >= 0 ? '第 ' + (g.trials + 1) + ' 球' : '自由练习') + '</small>' : bar('体力', g.aiStamina, '#4dea9d') + bar('节奏', g.rhythm, '#ffcf38')}</div>
+   <div class="side rival"><b>${coverage}${practice ? '发球机' : r[0]}${g.server && !practice && !guided ? ' <i class="serveDot"></i>' : ''}</b>${guided ? '<small>' + (g.tutorial ? '入门教学' : '技术指导') + '</small>' : practice ? '<small>' + (g.drill >= 0 ? '第 ' + (g.trials + 1) + ' 球' : '自由练习') + '</small>' : bar('体力', g.aiStamina, '#4dea9d') + bar('节奏', g.rhythm, '#ffcf38')}</div>
    </div>
    <div class="gameTools">${round('pause', 'pause', '暂停')}${round('help', 'gamehelp', '操作指南')}</div>
    ${g.cfg.mode === 'lab' ? '<div class="readout' + (inPlay ? ' compact' : '') + '">' + labMetrics(labData, inPlay) + '</div>' : ''}

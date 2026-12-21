@@ -961,6 +961,14 @@ kbd {
 .rival b {
   text-align: right;
 }
+.coverage {
+  float: left;
+  color: #ffe175;
+  font-size: 0.81em;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .score {
   display: flex;
   align-items: center;
@@ -1259,6 +1267,9 @@ kbd {
   }
 }
 @media (max-aspect-ratio: 108/100) {
+  .coverage span {
+    display: none;
+  }
   #play {
     font-size: clamp(10px, min(2.75vw, 1.55vh), 17px);
   }

@@ -18,6 +18,7 @@ function drawReplay(g, { t, reply }) {
       ...strokeTarget(g, front, point),
       kind: strokeStyle(ball),
       back: !!ball.back,
+      waiting: front && !!shot.botMiss,
       time,
     })
   const other = error ? error.ball : { ...shot.plan?.ball, back: shot.botBack }

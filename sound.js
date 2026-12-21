@@ -192,6 +192,10 @@ function impactKey(ball) {
         punch: 'b',
         flick: 'i',
         smash: 'x',
+        lob: 'o',
+        chop: ball.back ? 'j' : 'c',
+        side: 'h',
+        block: 'y',
         drive: ball.label === '侧身反带' ? 'v' : 'l',
       }[ball.stroke] || 'l'
     )

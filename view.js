@@ -530,11 +530,23 @@ function strokeCue(g, front) {
   if (last && g.time - last.start < 0.52) return { ...last, time: g.time - last.start }
   if (front && g.phase === 'out') {
     const f = g.f
+    // Aim the backswing relative to the final step. Otherwise the pose
+    // solver can drag a still-running opponent across the court to the ball.
+    const run = f.run
+    const p = rivalProgress(run, f.duration)
+    const atContact = {
+      d: g.d,
+      x: g.x,
+      z: g.z,
+      botX: mix(run.startX, run.x, p),
+      botZ: mix(run.startZ, run.z, p),
+    }
     return {
-      ...strokeTarget(g, true, position(f, 1)),
+      ...strokeTarget(atContact, true, position(f, 1)),
       time: (f.t - 1) * f.duration,
       kind: rivalStyle(g),
       back: f.botBack,
+      waiting: !!f.botMiss,
     }
   }
   if (!front && g.phase === 'in') {
