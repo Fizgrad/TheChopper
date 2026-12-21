@@ -3038,3 +3038,313 @@ section:has(.body[data-page='bindings']) {
     margin-bottom: 0;
   }
 }
+
+/* World points and the six tour draws */
+.shortcut[data-do='world'] {
+  background: linear-gradient(#ffe677, #ffba1a);
+  color: var(--ink);
+  text-shadow: 0 1px #fff9;
+}
+@media (max-aspect-ratio: 3/4) {
+  footer:has([data-do='world']) {
+    gap: 1.12em;
+    font-size: 1.3em;
+  }
+}
+.worldBanner,
+.worldEntry,
+.worldResult,
+.drawHeader,
+.stopRow,
+.worldLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 0.68rem;
+}
+.worldBanner,
+.worldEntry,
+.worldResult {
+  color: white;
+  background:
+    linear-gradient(110deg, #0d254efc, #174a91ed 58%, #0a2e61c9),
+    url(assets/arena.webp) center 37% / cover;
+  border-radius: 1rem;
+  box-shadow: inset 0 -0.22rem #071f42;
+}
+.worldBanner {
+  padding: 0.9rem 1.28rem 1.1rem;
+  margin-bottom: 0.78rem;
+}
+.worldBanner small,
+.worldEntry small,
+.worldResult small {
+  color: #cee8ff;
+}
+.worldBanner strong {
+  font:
+    italic 2.36rem/1.2 Title,
+    sans-serif;
+  display: block;
+  color: #ffdb43;
+  text-shadow: 0.06em 0.09em #051f57;
+}
+.worldSlots {
+  text-align: right;
+}
+.worldSlots div {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 0.23rem;
+  margin: 0.32rem 0;
+  transform: skewX(-14deg);
+}
+.worldSlots i {
+  width: 1.04rem;
+  height: 0.49rem;
+  border-radius: 0.11rem;
+  background: #ffffff49;
+}
+.worldSlots .earned {
+  background: #ffda3c;
+}
+.worldEntry,
+.worldResult {
+  padding: 0.75rem 0.95rem 0.9rem;
+  margin: 0.7rem 0;
+  text-align: left;
+}
+.worldEntry span {
+  flex: 1;
+  white-space: nowrap;
+}
+.worldEntry span b,
+.worldResult em {
+  color: #ffe056;
+  margin-left: 0.28rem;
+  font:
+    italic 1.18rem Title,
+    sans-serif;
+}
+.worldEntry .icon,
+.worldResult .icon {
+  flex: none;
+  width: 1.28rem;
+  height: 1.28rem;
+}
+.worldResult span:nth-child(2) {
+  margin-left: auto;
+  flex-shrink: 0;
+  text-align: right;
+}
+.worldResult em {
+  display: block;
+  font: 900 1.21rem sans-serif;
+}
+.tourNote {
+  font-size: 0.88rem;
+  color: #445f81;
+  line-height: 1.62;
+  margin: 0.68rem 0;
+}
+.tourStops {
+  display: grid;
+  gap: 0.45rem;
+}
+.stopRow {
+  padding: 0.46rem 0.8rem;
+  border: 0.12rem solid #c5d9f1;
+  border-radius: 0.86rem;
+  background: white;
+  box-shadow: 0 0.12rem #cddded;
+}
+.stopRow .icon {
+  width: 1.12rem;
+  height: 1.12rem;
+  flex: none;
+}
+.stopRow .stopCap {
+  flex: 0 0 4.04rem;
+  color: white;
+  border-radius: 0.6rem;
+  font:
+    italic 1.2rem/1.08 Title,
+    sans-serif;
+  background: linear-gradient(115deg, #1667b3, #1c8cc5);
+  padding: 0.28rem 0;
+}
+.stopRow:nth-child(n + 3) .stopCap {
+  background: linear-gradient(115deg, #3345a4, #7061d3);
+}
+.stopRow:nth-child(n + 5) .stopCap {
+  background: linear-gradient(115deg, #903232, #e04724);
+}
+.stopRow .stopCap small {
+  font: 700 0.7rem/1.42 sans-serif;
+  color: #fff;
+}
+.stopRow .stopName {
+  flex: 1;
+  text-align: left;
+}
+.stopBadge {
+  border-radius: 0.5rem;
+  color: #41618b;
+  font-size: 0.81rem;
+  white-space: nowrap;
+  background: #edf4fc;
+  padding: 0.28rem 0.53rem;
+}
+.stopBadge.continuing {
+  background: #ffda43;
+  color: var(--ink);
+}
+.careerStop {
+  margin-top: 0.7rem;
+}
+.drawHeader span {
+  font-size: 0.88rem;
+  color: #355b88;
+}
+.tourDraw {
+  margin: 0.72rem 0 1rem;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.52rem;
+}
+.tourDraw div {
+  background: #e2ecf8;
+  padding: 0.7rem 0;
+  text-align: center;
+  border-radius: 0.75rem;
+  color: #405a7a;
+}
+.tourDraw strong {
+  display: block;
+  margin: 0.18rem 0;
+  font-size: 1.24rem;
+}
+.tourDraw span {
+  font-size: 0.81rem;
+}
+.tourDraw .nextRound {
+  color: #fff;
+  background: linear-gradient(127deg, #073d89, #207de4);
+  box-shadow: inset 0 -0.22rem #003372;
+}
+.nextRound small {
+  color: #fff;
+}
+.nextRound span {
+  color: #ffe647;
+}
+.tourDraw .wonRound {
+  background: #d3f5ec;
+}
+.wonRound small {
+  color: #0a6956;
+}
+.worldLine {
+  padding: 0.55rem 0.7rem;
+  border-bottom: 1px solid #d2e0f0;
+}
+.worldSummary {
+  border-radius: 0.68rem;
+  background: #dfedff;
+  color: var(--blue);
+}
+.worldLine em {
+  text-align: center;
+  background: #e6edf5;
+  padding: 0.18rem 0;
+  border-radius: 0.44rem;
+  font-size: 0.83rem;
+  min-width: 2.44rem;
+  font-style: normal;
+  color: #52677e;
+}
+.worldLine.counted em {
+  background: var(--blue);
+  color: white;
+}
+.worldLine.counted:first-child em {
+  background: var(--sun);
+  color: var(--ink);
+}
+.worldLine span {
+  flex: 1;
+}
+.worldLine b {
+  color: #587294;
+}
+.worldLine.counted b {
+  color: var(--blue);
+  font:
+    italic 1.32rem Title,
+    sans-serif;
+}
+@media (max-width: 460px) {
+  .worldBanner {
+    padding: 0.76rem 0.97rem 1rem;
+  }
+  .worldBanner strong {
+    font-size: 2.1rem;
+  }
+  .worldEntry,
+  .worldResult,
+  .stopRow {
+    gap: 0.42rem;
+    padding-inline: 0.62rem;
+  }
+  .stopRow .stopCap {
+    flex-basis: 3.84rem;
+  }
+  .stopBadge {
+    font-size: 0.76rem;
+    padding: 0.29rem 0.38rem;
+  }
+  .worldResult span:nth-child(2) b {
+    font-size: 0.85rem;
+  }
+  .worldResult .icon {
+    width: 0.92rem;
+  }
+}
+@media (max-width: 348px) {
+  .worldSlots i {
+    width: 0.82rem;
+  }
+  .worldEntry small {
+    font-size: 0.76rem;
+  }
+  .stopRow .icon {
+    display: none;
+  }
+  .worldEntry,
+  .worldLine,
+  .drawHeader {
+    font-size: 0.91rem;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .worldBanner {
+    padding: 0.6rem 1rem 0.8rem;
+  }
+  .worldBanner strong {
+    font-size: 1.8rem;
+  }
+  .tourStops {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stopRow {
+    gap: 0.35rem;
+    padding: 0.42rem 0.54rem;
+  }
+  .stopRow .icon {
+    display: none;
+  }
+  .stopRow .stopCap {
+    flex-basis: 3.5rem;
+  }
+}

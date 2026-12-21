@@ -84,6 +84,131 @@ function careerMatch(stage) {
     ? { ...cfg, ...parisFinal }
     : { ...cfg, ai: ladder[stage], venue: [0, 1, 1, 2][stage], games: stage === 3 ? 3 : 1 }
 }
+// Each tour stop is a separate knockout draw. Advance one round per win.
+const tourStops = [
+  { name: '海风新秀杯', cap: 150, venue: 0, opponents: [0, 2, 3], difficulty: [0, 0, 0] },
+  { name: '滨江挑战赛', cap: 300, venue: 1, opponents: [3, 1, 4], difficulty: [0, 0, 1] },
+  { name: '青岚公开赛', cap: 400, venue: 1, opponents: [5, 0, 2], difficulty: [0, 1, 1] },
+  { name: '星港冠军赛', cap: 600, venue: 2, opponents: [2, 3, 0], difficulty: [1, 1, 2] },
+  { name: '松林大师赛', cap: 1000, venue: 2, opponents: [0, 4, 5], difficulty: [1, 2, 2] },
+  { name: '巅峰总决赛', cap: 1500, venue: 2, opponents: [3, 5, 1], difficulty: [2, 2, 3] },
+]
+const roundNames = ['八强赛', '半决赛', '决赛']
+const finishNames = ['四强', '亚军', '冠军']
+const careerPoints = [100, 250, 500, 1000, 2000]
+const rankingLimit = 8
+const rankingDays = 52 * 7
+const rankingEvents = [
+  ...stages.map((name, i) => ({ name, awards: [careerPoints[i]], offset: i })),
+  ...tourStops.map(({ name, cap }, i) => ({
+    name,
+    awards: [Math.round(cap * 0.4), Math.round(cap * 0.7), cap],
+    offset: stages.length + i * 3,
+  })),
+]
+const maxPoints = rankingEvents
+  .map((e) => e.awards.at(-1))
+  .sort((a, b) => b - a)
+  .slice(0, rankingLimit)
+  .reduce((a, b) => a + b, 0)
+// Real calendar days (UTC+8), independent of stamina, career weeks and seasons.
+const rankingDay = (now = Date.now()) => Math.floor((now + 8 * 3600000) / 86400000)
+const inRanking = (date, today) => date > 0 && date <= today && today - date < rankingDays
+function tourRound(profile, stop, today = rankingDay()) {
+  const step = profile.tourRuns[stop]
+  const event = rankingEvents[stages.length + stop]
+  return step && inRanking(profile.pointDays[event.offset + step - 1], today) ? step : 0
+}
+function tourMatch(profile, stop, today = rankingDay()) {
+  const r = tourRound(profile, stop, today),
+    site = tourStops[stop]
+  return {
+    mode: 'tour',
+    stop,
+    round: r,
+    games: 1,
+    venue: site.venue,
+    ai: site.opponents[r],
+    diff: site.difficulty[r],
+  }
+}
+// Keep the date of each finish, not just the top eight. A more recent
+// semi-final can still count when a title expires, and reserves move up.
+function worldStanding(profile, today = rankingDay()) {
+  const entries = rankingEvents.map(({ awards, offset, name }, id) => {
+    for (let i = awards.length - 1; i >= 0; i--) {
+      const date = profile.pointDays[offset + i]
+      if (inRanking(date, today))
+        return { id, name, date, points: awards[i], finish: awards.length === 1 ? '冠军' : finishNames[i] }
+    }
+    return { id, name, date: 0, points: 0, finish: '' }
+  })
+  const sorted = [...entries].sort((a, b) => b.points - a.points || b.date - a.date || a.id - b.id)
+  const counted = sorted.filter((e) => e.points > 0).slice(0, rankingLimit)
+  for (const e of counted) e.counted = true
+  const total = counted.reduce((sum, e) => sum + e.points, 0)
+  return {
+    total,
+    entries,
+    sorted,
+    count: counted.length,
+    cutoff: counted.length < rankingLimit ? 0 : counted.at(-1).points,
+  }
+}
+function scoreWorldMatch(profile, g, win, today = rankingDay()) {
+  const { mode, stop, round } = g.cfg
+  if (!['tour', 'career'].includes(mode) || g.phase !== 'over' || g.pointAward) return null
+  const tour = mode === 'tour'
+  if (tour && !tourStops[stop]) return null
+  const expected = tour ? tourMatch(profile, stop, today) : careerMatch(profile.stage)
+  if (
+    Object.entries(expected).some(([k, v]) => g.cfg[k] !== v) ||
+    g.sets[win ? 0 : 1] !== g.need ||
+    g.history.length !== g.sets[0] + g.sets[1] ||
+    (tour && g.d.speed !== 1)
+  )
+    return null
+  const id = tour ? stages.length + stop : profile.stage
+  const event = rankingEvents[id],
+    tier = tour ? round : 0
+  const before = worldStanding(profile, today)
+  if (win) profile.pointDays[event.offset + tier] = today
+  if (tour) profile.tourRuns[stop] = win ? (round + 1) % 3 : 0
+  const after = worldStanding(profile, today)
+  profile.pointsBest = Math.max(profile.pointsBest, after.total)
+  const result = {
+    id,
+    win,
+    tour,
+    tier,
+    award: win ? event.awards[tier] : 0,
+    prior: before.entries[id].points,
+    delta: after.total - before.total,
+    total: after.total,
+    counted: !!after.entries[id].counted,
+  }
+  g.pointAward = result
+  return result
+}
+// In-game sponsor thresholds track the points won on the original career ladder.
+function careerPosition(points) {
+  const steps = [
+    [0, 501],
+    [100, 401],
+    [350, 301],
+    [850, 201],
+    [1850, 101],
+    [3850, 20],
+    [5500, 5],
+    [maxPoints, 1],
+  ]
+  for (let i = 1; i < steps.length; i++) {
+    const [lo, start] = steps[i - 1],
+      [hi, end] = steps[i]
+    if (points <= hi) return start - Math.floor(((points - lo) * (start - end)) / (hi - lo))
+  }
+  return 1
+}
 const skills = [
   ['步伐', '加快移动和还原，降低跨步与跳步消耗', '冲台加速', '跨步更稳'],
   ['正手削球', '提升切削摩擦，降低弧线', '弧线更低', '侧旋增强'],
@@ -357,6 +482,9 @@ function fresh() {
     taught: false,
     wins: 0,
     matches: 0,
+    pointDays: Array(stages.length + 3 * tourStops.length).fill(0),
+    tourRuns: Array(tourStops.length).fill(0),
+    pointsBest: 0,
     clears: [],
     best: [0, 0, 0, 0, 0],
     sound: true,
@@ -380,7 +508,7 @@ function readSave(input) {
   }
   const count = (v, max = 1e9, min = 0) => Number.isInteger(v) && v >= min && v <= max
   valid(input && validName(input.name) && count(input.xp) && Array.isArray(input.kit))
-  const ranges = { stage: 4, energy: 3, title: 2, trail: 2, contract: 3, sticker: 2 }
+  const ranges = { stage: 4, energy: 3, title: 2, trail: 2, contract: 3, sticker: 2, pointsBest: maxPoints }
   for (const [k, defaultValue] of Object.entries(profile)) {
     if (!Object.hasOwn(input, k)) continue
     const value = input[k]
@@ -394,7 +522,11 @@ function readSave(input) {
     if (k === 'speed') valid([0.75, 1, 1.2].includes(value))
     if (Array.isArray(defaultValue)) {
       valid(Array.isArray(value))
-      if (k === 'learned')
+      if (k === 'pointDays' || k === 'tourRuns')
+        valid(
+          value.length === defaultValue.length && value.every((v) => count(v, k === 'tourRuns' ? 2 : 99999)),
+        )
+      else if (k === 'learned')
         valid(
           value.length <= courseKeys.length &&
             starterKeys.every((key) => value.includes(key)) &&
@@ -425,6 +557,12 @@ function readSave(input) {
     } else profile[k] = value
   }
   valid([...profile.kit.slice(0, 3), 0, 4, 5].every((i) => profile.owned.includes(i)))
+  if (!Object.hasOwn(input, 'pointDays')) {
+    // One credit per proven career stop in a legacy save, never one per season.
+    const cleared = Math.min(profile.wins, profile.season > 1 ? stages.length : profile.stage)
+    profile.pointDays.fill(rankingDay(), 0, cleared)
+  }
+  profile.pointsBest = Math.max(profile.pointsBest, worldStanding(profile).total)
   return profile
 }
 let data = fresh()
@@ -458,4 +596,5 @@ const level = () => 1 + Math.floor(data.xp / 100)
 const owns = (id) => data.owned.includes(id)
 const collected = (s) => s.slice(1, 4).every(owns)
 const mm = (v) => (v ? v.toFixed(1) + ' mm' : 'OX')
-const rank = () => Math.max(1, 501 - (data.season - 1) * 500 - data.stage * 100)
+const rank = () => careerPosition(worldStanding(data).total)
+const bestRank = () => careerPosition(data.pointsBest)

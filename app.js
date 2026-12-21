@@ -37,6 +37,7 @@ function renderHome() {
    .map(([id, n, a]) => btn(`${icon(id)}<strong>${n}</strong>${icon('arrow')}`, a, 'mode'))
    .join('')}</nav>
  <footer>${[
+   ['cup', '积分赛', 'world'],
    ['lab', '试拍室', 'lab'],
    ['skill', '技能树', 'skills'],
    ['bag', '器材坊', 'shop'],
@@ -80,6 +81,9 @@ let pendingSave = null
 const titles = {
   restore: '导入存档',
   career: '生涯模式',
+  world: '世界积分',
+  points: '世界积分',
+  tourInfo: '巡回赛',
   quick: '快速对战',
   paris: '巴黎 2003 · 经典决赛',
   challenges: '残局挑战',
@@ -249,6 +253,9 @@ function coachPage() {
 }
 const pages = {
   coach: coachPage,
+  world: () => WorldTour.panel(),
+  points: () => WorldTour.panel(true),
+  tourInfo: WorldTour.draw,
   bindings: layoutEditor.panel,
   restore:
     () => `<h3>${pendingSave.name} · Lv.${1 + Math.floor(pendingSave.xp / 100)}</h3><p>第 ${pendingSave.season} 赛季 · ${stages[pendingSave.stage]} · ${pendingSave.owned.length} 件器材</p>
@@ -278,13 +285,14 @@ const pages = {
  <div class="steps">${stages.map((n, i) => `<span class="${i === s ? 'current' : ''}">${i < s ? '✓ ' : ''}${n}</span>`).join('')}</div>
  ${s === ladder.length - 1 ? parisBanner() : ''}
  ${scout(ladder[s])}
- <p class="tip">首胜奖励　${gear[drops[s]][0]}　·　世界排名 #${rank()}</p>
+ <p class="tip">首胜奖励　${gear[drops[s]][0]}　·　冠军 ${careerPoints[s]} 分</p>
+ ${WorldTour.entry()}
  ${kitLine()}
  ${row(block('赞助合约', 'sponsor'), block('训练场', 'coach'), block('专项训练', 'train'), block(s === ladder.length - 1 ? '出战决赛' : '参加比赛', 'start:career', true))}
  <small>训练消耗 1 点精力，比赛消耗 2 点。精力不足时自动进入下一周。</small>`
   },
   sponsor: () =>
-    `<p>签约后，每次生涯正赛获胜都能获得额外奖金。</p>${[
+    `<p>按生涯最佳模拟排名解锁。签约后，每次生涯正赛获胜都有额外奖金。</p><p class="tip">当前 #${rank()}　·　最佳 #${bestRank()}</p>${[
       ['海湾球馆', 501, 60],
       ['逐浪体育', 301, 130],
       ['极旋工坊', 101, 250],
@@ -295,7 +303,7 @@ const pages = {
           n,
           `排名前 ${r} · 胜场奖金 +${b}`,
           'sign:' + (i + 1),
-          data.contract === i + 1 ? '已签约' : rank() <= r ? '签约' : '未解锁',
+          data.contract === i + 1 ? '已签约' : bestRank() <= r ? '签约' : '未解锁',
         ),
       )
       .join('')}`,
@@ -332,13 +340,14 @@ const pages = {
   profile:
     () => `<div class="intro"><span class="avatar"></span><div><h3>${data.name}　Lv.${level()}</h3><p>${sets[data.title][4]}　·　经验 ${data.xp % 100} / 100</p></div></div>
  <div class="metrics">${[
-   ['世界排名', '#' + rank()],
+   ['模拟排名', '#' + rank()],
    ['比赛场次', data.matches],
    ['获胜场次', data.wins],
    ['总冠军', data.season - 1],
  ]
    .map(([k, v]) => `<span>${k}<b>${v}</b></span>`)
    .join('')}</div>
+ ${WorldTour.entry()}
  <label>球员昵称　<input id="name" maxlength="6" placeholder="输入 1 至 6 个字"></label>
  ${row(block('技能树', 'skills'), block('保存昵称', 'rename', true))}
  ${row(block('导出存档', 'download'), block('导入存档', 'upload'))}
@@ -369,7 +378,7 @@ const pages = {
     )
     .join('')}
  <p class="tip">手机轻点地面跑到指定位置，再点改向。拖动时跟手，松开停步。键盘用 WASD 跑位。</p>
- <div class="caption">对局速度</div>${segment(['慢速 0.75×', '标准 1×', '快速 1.2×'], [0.75, 1, 1.2].indexOf(data.speed), 'speed')}
+ <div class="caption">对局速度</div>${game?.cfg.mode === 'tour' ? '<p>巡回赛统一使用标准 1× 速度</p>' : segment(['慢速 0.75×', '标准 1×', '快速 1.2×'], [0.75, 1, 1.2].indexOf(data.speed), 'speed')}
  ${row(block('玩法说明', 'help'), block('全屏切换', 'fullscreen'))}`,
   help: () =>
     segment(['新手入门', '进阶手法', '规则与养成'], page, 'page') +
@@ -384,7 +393,8 @@ const pages = {
  <p>开局掌握 J 和 L。到训练场向周教练学新技术，学会后默认加入操作栏。在设置或暂停菜单打开「招式配置器」，可以开关招式、拖动换位和改键。</p><p>示范里点「触球」可以定格，点「放大」能逐帧查看，按对应技术键可换课对比。</p>`,
         `<h3>周教练的技术课 · 已掌握 ${data.learned.length}/${courseKeys.length}</h3><div class="guide"><kbd>C K H</kbd>正手削、不转削、侧削。交替加转与不转扰乱节奏。<kbd>O</kbd>放高球扩大扑救范围，争取时间回位。<kbd>X</kbd>抓住冒高的机会球，正手扣杀。<kbd>P B V</kbd>高吊过渡、反手快撕或弹击、侧身抢攻。<kbd>I</kbd>近台反手爆挑，倒板换反胶可拧拉。<kbd>U</kbd>中远台放短，近台反胶摆短、颗粒磕球。<kbd>Y N M</kbd>近台拱长或劈长、侧撇、刮打。<kbd>F</kbd>倒板交换正反手胶皮，再次倒板可复原。<kbd>1 2 3 4</kbd>发球时选择勾手侧下、不转、高抛急长或勾手侧上。</div>`,
         `<h3>11 分制 · 净胜两分</h3><p>每两分交换发球，10 平后每分交换。削球内战一局有效相持达 90 秒且双方总分不足 18 分时，从下一分开始轮换发球。接发方完成 13 次回击即得分。</p>
- <h3>从校园到世界</h3><p>训练每组 8 球，完成 5 球达标。训练和比赛都赚经验，升级可自由加点。闯过五站赛事赢得签名装备，解锁更多海绵厚度和赞助。</p><p>存档在本机当前浏览器中。试拍室数据为游戏模拟值，正转速表示上旋，负值表示下旋。</p>`,
+ <h3>从校园到世界</h3><p>训练每组 8 球，完成 5 球达标。训练和比赛都赚经验，升级可自由加点。闯过五站赛事赢得签名装备，解锁更多海绵厚度和赞助。</p>
+ <h3>世界积分</h3><p>五站生涯正赛和六站巡回赛都能赢得积分。近 52 周每站只取最高成绩，最佳 8 站分数相加。积分明细里能看到每站的分数和有效期。</p><p>存档在本机当前浏览器中。试拍室数据为游戏模拟值，正转速表示上旋，负值表示下旋。</p>`,
       ][page],
     ) +
     row(
@@ -506,6 +516,7 @@ function settle(win) {
   const g = game,
     cfg = g.cfg,
     checkpoint = cfg.mode === 'classic' && cfg.chapter > 0
+  scoreWorldMatch(data, g, win)
   let bonus = '',
     xp = win ? 65 : 30,
     coins = win ? 160 : 65
@@ -630,8 +641,9 @@ function resultPage() {
  ]
    .map(([k, v]) => `<span>${k}<b>${v}</b></span>`)
    .join('')}</div>
+ ${WorldTour.result(g.pointAward)}
  <p class="tip">${gain}</p>${bonus ? '<p>' + bonus + '</p>' : ''}
- ${row(block('主菜单', 'home'), g.paris && win ? block('重看片尾', 'watchEnding') : '', block(g.cfg.mode === 'career' ? '返回生涯' : '再来一次', 'again', true))}`
+ ${row(block('主菜单', 'home'), g.paris && win ? block('重看片尾', 'watchEnding') : '', block(WorldTour.nextLabel(g), 'again', true))}`
 }
 let labData = null
 const hud = $('#hud'),
@@ -654,7 +666,8 @@ function start(cfg) {
   labData = null
   resize()
   lastHUD = lastControls = ''
-  game = new Match(cfg, data, (type, arg) => {
+  const profile = cfg.mode === 'tour' ? { ...data, speed: 1 } : data
+  game = new Match(cfg, profile, (type, arg) => {
     if (type === 'reset') {
       sceneEvent(null, 'reset')
       return
@@ -677,7 +690,7 @@ function start(cfg) {
 }
 function loop(t) {
   if (!game || paused) return
-  let dt = clamp((t - lastTime) / 1000, 0, 0.08) * data.speed
+  let dt = clamp((t - lastTime) / 1000, 0, 0.08) * game.d.speed
   lastTime = t
   const presenting = !!leadIn
   while (dt > 0 && !paused && !leadIn) {
@@ -754,6 +767,7 @@ function readyBox(g) {
         : '发球后自己调整站位'
   const serveCourse = g.coaching && !g.server
   if (g.final) hint = g.server ? '留意短球旋转，准备上台' : '巴黎决赛 · 七局四胜'
+  if (g.cfg.mode === 'tour') hint = tourStops[g.cfg.stop].name + ' · ' + roundNames[g.cfg.round]
   const key = serveCourse ? g.course : ' '
   if (g.coaching) {
     title = serveCourse ? techniques[key].name : '开始跟练'
@@ -846,7 +860,9 @@ function ui(g) {
         ? task(g)
         : practice
           ? feeds[g.cfg.feed] + ' · 试拍'
-          : status
+          : g.cfg.mode === 'tour' && !g.rally && !g.exp
+            ? '巡回赛 · ' + roundNames[g.cfg.round]
+            : status
   const cue = inPlay && g.guide
   const key = [
     g.phase,
@@ -983,6 +999,16 @@ function doAction(a) {
     return
   }
   switch (op) {
+    case 'worldTab':
+      show(n ? 'points' : 'world', true)
+      break
+    case 'draw':
+      WorldTour.select(n)
+      show('tourInfo')
+      break
+    case 'enterTour':
+      start(WorldTour.match())
+      break
     case 'back':
       back()
       break
@@ -999,6 +1025,7 @@ function doAction(a) {
       if (arg === 'sound') setSound(!data.sound)
       else if (arg === 'crowd') setCrowd(!data.crowd)
       else data[arg] = !data[arg]
+      if (game?.cfg.mode === 'tour') game.d[arg] = data[arg]
       refresh()
       renderHome()
       break
@@ -1013,6 +1040,7 @@ function doAction(a) {
       refresh()
       break
     case 'speed':
+      if (game?.cfg.mode === 'tour') break
       data.speed = [0.75, 1, 1.2][n]
       refresh()
       break
@@ -1092,7 +1120,7 @@ function doAction(a) {
       }
       break
     case 'sign':
-      if (rank() > [0, 501, 301, 101][n]) return toast('世界排名尚未达标')
+      if (bestRank() > [0, 501, 301, 101][n]) return toast('生涯模拟排名尚未达标')
       data.contract = n
       refresh()
       break
@@ -1200,6 +1228,7 @@ function doAction(a) {
       startEnding()
       break
     case 'again':
+      if (game.cfg.mode === 'tour') return WorldTour.again(game)
       if (game.cfg.mode === 'career') {
         leave()
         show('career')
