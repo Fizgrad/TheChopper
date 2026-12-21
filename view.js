@@ -455,7 +455,7 @@ function courtPoint(x, y) {
     if (courtCamera(mid, motion).feet < y) a = mid
     else b = mid
   }
-  const z = (a + b) / 2
+  const z = a === 0 ? 0 : b === 2 ? 2 : (a + b) / 2
   return { x: clamp((x - viewport.w / 2) / courtCamera(z, motion).spacing, -courtLimit, courtLimit), z }
 }
 function sceneEvent(g, type, arg) {
@@ -957,6 +957,13 @@ function renderGame(g, lead, replay) {
       const x = 640 + side * span
       line([x, y - 9], [x, y + 9], '#fffbe1cc', 3)
     }
+  }
+  if (g.pointer) {
+    const x = 640 + g.pointer.x * laneWidth(g.pointer.z),
+      y = footY(g.pointer.z)
+    oval(x, y, 34, 13, '#09375480', ink, 8)
+    oval(x, y, 34, 13, null, '#80ffe4', 4)
+    oval(x, y, 9, 4, '#d7fff4')
   }
   actor(g, true, lead?.front && lead.pose)
   table()

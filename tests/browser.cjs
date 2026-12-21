@@ -140,6 +140,7 @@ async function check() {
     const old = { ...fresh(), name: '上周选手', xp: 110, assist: true, matches: 8, kit: [0, 4, 5, 1, 0] }
     delete old.learned
     delete old.crowd
+    delete old.phonePad
     localStorage.setItem(saveKey, JSON.stringify(old))
   })
   await p.reload()
@@ -149,8 +150,10 @@ async function check() {
   )
   await click('settings')
   assert(await read('data.crowd'))
+  assert.equal(await read('data.phonePad'), false)
   assert.equal(await p.locator('[data-do="toggle:assist"]').count(), 0)
   await click('back', 'quick', 'start:quick')
+  assert.equal(await p.locator('[data-do^="move:"]').count(), 4)
   assert.equal(await p.locator('#controls .action').count(), 2)
   for (const k of ['f', 'o', 'i', 'k', '3']) await press(k)
   assert.deepEqual(await read('[game.phase,game.flip,game.x,game.z]'), ['ready', false, 0, 0])
@@ -357,9 +360,57 @@ async function check() {
   assert.equal(await read('data.learned.length'), 20)
   console.log('✓ 已通过 20 门课程，复习不重复奖励，所有动作刷新后保留')
   await p.setViewportSize({ width: 390, height: 844 })
+  const touch = await p.context().newCDPSession(p)
+  const floorTap = async (x, z) => {
+    const [px, py] = await p.evaluate(
+      ([x, z]) => {
+        const { feet, spacing } = courtCamera(z, data.motion)
+        return [innerWidth / 2 + x * spacing, feet]
+      },
+      [x, z],
+    )
+    await p.touchscreen.tap(px, py)
+  }
+  const pad = p.locator('[data-do^="move:"]')
+  await click('quick', 'start:quick')
+  assert.equal(await pad.count(), 0)
+  assert.equal(await p.locator('.aim button').count(), 3)
+  for (const end of ['touchEnd', 'touchCancel']) {
+    const point = (type, x) =>
+      touch.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: x ? [{ x, y: 506, id: 0 }] : [],
+      })
+    await point('touchStart', 65)
+    if (end === 'touchEnd') await point('touchMove', 318)
+    await point(end)
+    assert(await read('!courtPress && !game.pointer'))
+  }
+  await floorTap(-1.15, 1.8)
+  await p.waitForFunction(() => !game.pointer && game.x < -1.1 && game.z > 1.75, null, { timeout: 2800 })
+  await floorTap(1.1, 0.4)
+  await floorTap(0.3, 1.3)
+  await p.waitForFunction(() => !game.pointer && Math.abs(game.x - 0.3) < 0.03, null, { timeout: 2500 })
+  assert(await read('Math.abs(game.z - 1.3) < 0.04'))
+  await btn('hop').tap()
+  await floorTap(-0.7, 0)
+  await p.waitForFunction(() => game.hopState === 'recover', null, { timeout: 2500 })
+  assert(await read('game.x < 0 && game.z < 0.65'))
+  await p.setViewportSize({ width: 844, height: 390 })
+  assert.equal(await pad.count(), 0)
+  await floorTap(1.45, 2)
+  await btn('pause').tap()
+  assert(await read('!game.pointer && !courtPress'))
+  await click('settings', 'toggle:phonePad')
+  assert.equal(await btn('toggle:phonePad').getAttribute('aria-checked'), 'true')
+  await click('back', 'resume')
+  assert.equal(await pad.count(), 4)
+  await p.reload()
+  await p.setViewportSize({ width: 390, height: 844 })
+  assert(await read('data.phonePad'))
+  console.log('✓ 手机点地抬手后到位、改向、跳步、横竖屏默认隐藏方向键、暂停中恢复与刷新记忆')
   for (let key of ['lab', 'feed:2', 'start:lab', 'key: ']) await btn(key).tap()
   assert.equal(await p.locator('#controls .action').count(), 20)
-  const touch = await p.context().newCDPSession(p)
   const pressTogether = async (...actions) => {
     const boxes = await Promise.all(actions.map((action) => btn(action).boundingBox()))
     await touch.send('Input.dispatchTouchEvent', {
@@ -384,6 +435,8 @@ async function check() {
   assert.equal(await read('game.d.kit[0]'), 1)
   await press('Escape')
   await click('confirm', 'home')
+  await click('settings', 'toggle:phonePad', 'back')
+  assert.equal(await read('data.phonePad'), false)
   console.log('✓ 单指选向、竖屏多点触控跳步上台、定向爆挑、试拍数据显示、暂停调拍')
   await p.setViewportSize({ width: 1366, height: 768 })
   await click('quick', 'paris', 'diff:1', 'classic:0')

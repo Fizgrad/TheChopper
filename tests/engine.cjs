@@ -162,6 +162,21 @@ test('跳步比普通跑位快，体力和重心消耗更高。落地减速，�
   g.run(0.15)
   assert(g.stamina > stamina && g.balance > balance)
 })
+test('点地后跑到指定脚下位置，目标仅在当前一分有效', () => {
+  const g = create()
+  g.pointer = { x: 1.12, z: 1.45 }
+  g.run(0.1)
+  assert(g.x > 0 && g.x < 1.12 && g.z > 0 && g.z < 1.45)
+  g.run(0.6)
+  assert.deepEqual([g.x, g.z, g.pointer], [1.12, 1.45, null])
+  g.pointer = { x: -1.3, z: 0.1 }
+  g.finish(1, '测试')
+  assert.equal(g.pointer, null)
+  g.run(1.4)
+  const position = [g.x, g.z]
+  g.run(0.7)
+  assert.deepEqual([g.x, g.z], position)
+})
 test('跳步只响应手动方向，斜跳等距，受场界、拖动目标和体力限制', () => {
   const g = create({ mode: 'lab' }, { ...fresh(), assist: true })
   g.launch(1, aiFeed('短球'), 0.7)

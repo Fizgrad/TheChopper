@@ -780,6 +780,7 @@ class Match {
     this.balance = 100
     this.hop = null
     this.hopArmUntil = 0
+    this.pointer = null
     this.botZ = 1
     this.botX = 0.2
     this.footwork = [
@@ -1068,8 +1069,8 @@ class Match {
     const short = this.phase === 'in' && this.f.ball.depth < 0.44
     const foot = this.d.skills[0]
     const v = speed * (3.22 + 0.23 * foot) * (0.72 + 0.0028 * this.stamina)
-    // No tracking, centring or recovery. Even during lessons, only explicit
-    // direction input or a finger held on the court can move the player.
+    // A court tap sets a fixed destination. Never follow the ball or
+    // re-centre the player, even during lessons.
     const goal = this.pointer?.x ?? this.x
     const near = this.pointer?.z ?? this.z
     const dx = lr ? v * dt * lr : clamp(goal - this.x, -v * dt, v * dt)
@@ -1080,6 +1081,7 @@ class Match {
     const travel = distance(x, this.x) + distance(z, this.z) * 0.72
     this.x = x
     this.z = z
+    if (this.pointer && Math.hypot(goal - x, near - z) < 0.0001) this.pointer = null
     const rest = regenerate && travel <= 0.002 ? dt : 0
     this.stamina = clamp(this.stamina + 4 * rest - travel * (6 - foot * 0.7), 0, 100)
     this.balance = clamp(this.balance + (30 + 5 * foot) * rest - travel * (14 - 1.6 * foot), 0, 100)
@@ -1439,6 +1441,7 @@ class Match {
   }
   finish(winner, reason) {
     this.phase = 'point'
+    this.pointer = null
     this.hop = null
     this.hopArmUntil = 0
     this.footwork[0].air = this.footwork[0].landing = 0

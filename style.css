@@ -2416,6 +2416,37 @@ section:has(.academy) {
   }
 }
 
+/* Free up the old directional pad area for court taps. Keep hop and aim
+   within thumb reach, including when all twenty techniques are visible. */
+#controls.tapOnly .hop kbd {
+  display: none;
+}
+@media (max-aspect-ratio: 108/100) {
+  .tapOnly .movePad {
+    grid-template-columns: 1fr;
+  }
+  .tapOnly .movePad .hop {
+    grid-area: 1 / 1;
+    height: max(3.8em, 40px);
+  }
+  .tapOnly .hop span {
+    font-size: 1.25em;
+  }
+  .tapOnly .aim {
+    bottom: calc(3% + max(3.8em, 40px) + 0.78em);
+  }
+}
+@media (aspect-ratio > 108/100) {
+  #controls.tapOnly:is(.many, .full) .movePad .hop {
+    width: 100%;
+    font-size: clamp(12px, 1.6vw, 17px);
+  }
+  #controls.tapOnly:not(.many, .full) .aim button {
+    min-height: 28px;
+    min-width: 38px;
+  }
+}
+
 /* Match-point replay and alternate-history epilogue */
 #play.cinematic {
   background: #060e26;

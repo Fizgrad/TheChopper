@@ -3,6 +3,8 @@ const $ = (s) => document.querySelector(s)
 const home = $('#home'),
   play = $('#play'),
   modal = $('#modal')
+// Match phone layouts in both orientations, including an embedded web view.
+const phoneLayout = matchMedia('(max-width: 600px), (max-height: 600px) and (max-width: 1024px)')
 let game = null,
   toastTimer
 function toast(s) {
@@ -351,24 +353,25 @@ const pages = {
    )
    .join('')}`,
   settings: () => `${[
+    ['phonePad', '手机方向键', '显示屏幕方向键，仍可点地跑位'],
     ['sound', '全部音效', '球拍、落台、观众与菜单音效'],
     ['crowd', '观众欢呼', '精彩回合、救球和关键分结束后响起'],
     ['motion', '动态镜头', '远近跟随、扣杀震动与粒子特效'],
   ]
     .map(
       ([id, n, d]) =>
-        `<div class="skillrow"><div><b>${n}</b><small>${d}</small></div>${btn(data[id] ? '开启' : '关闭', 'toggle:' + id, 'switch ' + (data[id] ? 'active' : ''))}</div>`,
+        `<div class="skillrow"><div><b>${n}</b><small>${d}</small></div>${btn(data[id] ? '开启' : '关闭', 'toggle:' + id, 'switch ' + (data[id] ? 'active' : ''), `role="switch" aria-label="${n}" aria-checked="${data[id]}"`)}</div>`,
     )
     .join('')}
- <p class="tip">手动跑位　用 WASD、屏幕方向按钮或按住场地拖动。配合 Shift 跳步救球，落地后需要时间还原。</p>
+ <p class="tip">手机轻点地面跑到指定位置，再点改向。拖动时跟手，松开停步。键盘用 WASD 跑位。</p>
  <div class="caption">对局速度</div>${segment(['慢速 0.75×', '标准 1×', '快速 1.2×'], [0.75, 1, 1.2].indexOf(data.speed), 'speed')}
  ${row(block('玩法说明', 'help'), block('全屏切换', 'fullscreen'))}`,
   help: () =>
     segment(['新手入门', '进阶手法', '规则与养成'], page, 'page') +
     [
       `<h3>看回球点，变绿就挥拍</h3><p>按空格或点发球。台面蓝圈是来球落点，空中准星是回球点。白点进入绿区就能按键，细白线是最佳时机。黄色提示需要跑位或用指定手法。回球落上对方球台会亮绿勾。</p>
- <div class="guide"><kbd>WASD</kbd>手动跑位。触屏按住方向按钮或在场内拖动。短球要上台，宽球要横移。
- <kbd>Shift</kbd>配合 WASD 跳一步，可以斜跳。触屏点「跳步」后马上选方向。跳步消耗更多体力和重心，落地还原时移动较慢，仍能挥拍。
+ <div class="guide"><kbd>WASD</kbd>手动跑位。手机轻点地面跑到目标，再点改向。按住拖动，松开停步。在设置中可开启「手机方向键」。
+ <kbd>Shift</kbd>配合 WASD 跳一步，可以斜跳。手机点「跳步」后马上点地面，也可在跑动时点「跳步」。跳步消耗更多体力和重心，落地还原时移动较慢，仍能挥拍。
  <kbd>Q E R</kbd>Q 瞄左，E 瞄右，R 每板随机。键盘 ←、→、↓ 也能选落点。
  <kbd>J</kbd>反手削球，借来球上旋削出下旋。<kbd>L</kbd>正手拉球，抓机会球抢攻。<kbd>Esc</kbd>暂停或返回。</div>
  <p>对手误判时，先看他的站位，拉向另一侧空当。对手名字旁会显示这板的回击率。他勉强救起高球时可以再拉或扣杀，站稳时要防他对拉变线。</p>
@@ -638,7 +641,7 @@ function start(cfg) {
   hide()
   home.hidden = true
   play.hidden = false
-  fingers.clear()
+  clearMovement()
   paused = false
   labData = null
   resize()
@@ -736,7 +739,9 @@ function readyBox(g) {
     ? '对手发球，点击准备'
     : serveKeys.some((k) => g.canUse(k))
       ? '也可选择下方的发球技术'
-      : '发球后自己调整站位'
+      : phoneLayout.matches
+        ? '轻点地面跑位，再点改向'
+        : '发球后自己调整站位'
   const serveCourse = g.coaching && !g.server
   if (g.final) hint = g.server ? '留意短球旋转，准备上台' : '巴黎决赛 · 七局四胜'
   const key = serveCourse ? g.course : ' '
@@ -745,11 +750,13 @@ function readyBox(g) {
     hint = serveCourse
       ? '按 ' + key + ' 发球，还需成功 ' + (courseGoal - g.success) + ' 次'
       : techniques[g.course].feed === '短球'
-        ? '按 W 或点屏幕 ↑ 上近台，第一球会等你'
+        ? phoneLayout.matches
+          ? '点球台前的地面上台，第一球会等你'
+          : '按 W 上近台，第一球会等你'
         : '第一球会等你，后两球看准时机'
   } else if (g.tutorial) {
     title = '开始教学'
-    hint = '手动跑位，球会在回球点等你'
+    hint = phoneLayout.matches ? '轻点地面跑位，球会等你' : '手动跑位，球会在回球点等你'
   } else if (g.practice) {
     title = g.drill < 0 ? '开始供球' : g.drill === 2 ? '基础开球' : '开始训练'
     hint = g.drill < 0 ? '点击开始连续供球' : task(g)
@@ -758,12 +765,19 @@ function readyBox(g) {
   return `<div class="ready">${g.drill === 2 ? '' : serve}<small>${g.notice || hint}</small></div>`
 }
 function lessonHint(g, cue) {
-  if (g.tutorial) return lessons[g.lesson][3]
+  const phone = phoneLayout.matches
+  if (g.tutorial) {
+    if (phone && g.lesson === 2) return '点左侧地面跑位，按 J 反手削球'
+    if (phone && g.lesson === 3) return '点右前方地面上台，按 L 正手拉球'
+    return lessons[g.lesson][3]
+  }
   const name = g.course.toUpperCase() + ' ' + techniques[g.course].name
-  if (g.f.ball.depth < 0.44 && g.zone !== 0) return '按 W 或点屏幕 ↑ 上近台，再用 ' + name
-  if ([reachIssues.left, reachIssues.forehand].includes(cue.move)) return '按 A 或点屏幕 ← 左移，再用 ' + name
+  if (g.f.ball.depth < 0.44 && g.zone !== 0)
+    return (phone ? '点前方地面上台' : '按 W 上近台') + '，再用 ' + name
+  if ([reachIssues.left, reachIssues.forehand].includes(cue.move))
+    return (phone ? '点左侧地面' : '按 A 左移') + '，再用 ' + name
   if ([reachIssues.right, reachIssues.backhand].includes(cue.move))
-    return '按 D 或点屏幕 → 右移，再用 ' + name
+    return (phone ? '点右侧地面' : '按 D 右移') + '，再用 ' + name
   if (g.course === 'f') return g.twiddled ? '倒板成功，按 J 反手削球' : '先按 F 倒板，再按 J 反手削回'
   return (g.success ? '回球点变绿时按 ' : '第一球会等你，按 ') + name
 }
@@ -812,6 +826,7 @@ function ui(g) {
   const cue = inPlay && g.guide
   const key = [
     g.phase,
+    phoneLayout.matches,
     g.lesson,
     g.rally,
     g.zone,
@@ -870,15 +885,19 @@ function ui(g) {
           ? suggestedKey(g, cue)
           : ''
   const stance = inPlay && ['j', 'l', 'v'].map((k) => Number(!!g.stanceIssue(k, cue.point.x))).join('')
-  const state = [g.phase, g.aim, g.zone, g.server, hint, g.f?.ball.chance, stance, g.hopState].join(',')
+  const tapOnly = phoneLayout.matches && !data.phonePad
+  const state = [g.phase, g.aim, g.zone, g.server, hint, g.f?.ball.chance, stance, g.hopState, tapOnly].join(
+    ',',
+  )
   if (state !== lastControls) {
-    // Build once per match. The buttons keep their slots, including between
-    // serves, after each rally, and while fingers are held on the move pad.
-    if (!lastControls) {
+    // Keep controls stable during play, even while a second finger is held.
+    if (!lastControls || controls.classList.contains('tapOnly') !== tapOnly) {
+      if (lastControls) clearMovement()
       const keys = [...data.learned]
       if (g.course && !keys.includes(g.course)) keys.push(g.course)
       const count = keys.length
       controls.className = count > 10 ? 'full' : count > 6 ? 'many' : ''
+      controls.classList.toggle('tapOnly', tapOnly)
       const columns = count <= 6 ? count : Math.ceil(count / 2)
       const pad = Object.entries(moveKeys).map(([k, arrow]) => padButton(k, arrow, 'move:' + k))
       const jump = btn(
@@ -888,7 +907,7 @@ function ui(g) {
         'aria-label="跳步" title="Shift + WASD 跳步，也可点跳步后选方向"',
       )
       const targets = aims.map(([k, label], i) => padButton(k, label, 'aim:' + i))
-      controls.innerHTML = `<div class="movePad">${pad.join('')}${jump}</div>
+      controls.innerHTML = `<div class="movePad">${tapOnly ? '' : pad.join('')}${jump}</div>
       <div class="aim"><span>落点</span>${targets.join('')}</div>
       <div class="actions" style="--columns:${columns};--narrow:${Math.min(count, count > 12 ? 4 : 3)}">${keys.map(actionBtn).join('')}</div>`
       fitCourt()
@@ -1228,6 +1247,7 @@ document.addEventListener('keydown', (e) => {
   if (!game || paused || e.ctrlKey || e.metaKey || e.altKey) return
   const key = gameKey(e)
   if (Object.hasOwn(moveKeys, key)) {
+    cancelCourtMove()
     game.keys.add(key)
     return
   }
@@ -1253,11 +1273,16 @@ document.addEventListener('keyup', (e) => {
   }
 })
 const fingers = new Map()
+let courtPress = null
+function cancelCourtMove() {
+  courtPress = null
+  if (game) game.pointer = null
+}
 function clearMovement() {
   fingers.clear()
+  cancelCourtMove()
   if (game) {
     game.keys.clear()
-    game.pointer = null
     game.hopArmUntil = 0
   }
 }
@@ -1274,27 +1299,44 @@ play.addEventListener('pointerdown', (e) => {
     game.input('Shift')
   } else if (action?.startsWith('move:')) {
     const k = action.at(-1)
+    cancelCourtMove()
     fingers.set(e.pointerId, k)
     game.keys.add(k)
   } else if (e.target === canvas) {
-    fingers.set(e.pointerId, 'drag')
+    if (game.phase === 'point' || game.phase === 'over') return
+    courtPress = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      tap: e.pointerType === 'touch' || e.pointerType === 'pen' || phoneLayout.matches,
+    }
     game.pointer = courtPoint(e.clientX, e.clientY)
   } else return
   play.setPointerCapture(e.pointerId)
   e.preventDefault()
 })
 play.addEventListener('pointermove', (e) => {
-  if (game && fingers.get(e.pointerId) === 'drag') game.pointer = courtPoint(e.clientX, e.clientY)
+  if (!game || courtPress?.id !== e.pointerId) return
+  // Ignore small jitter so a quick tap survives lift-off at the original target.
+  if (courtPress.tap && Math.hypot(e.clientX - courtPress.x, e.clientY - courtPress.y) < 9) return
+  courtPress.tap = false
+  game.pointer = courtPoint(e.clientX, e.clientY)
 })
 function release(e) {
+  if (courtPress?.id === e.pointerId) {
+    if (game && e.type === 'pointerup') game.tryHop()
+    else if (game) game.hopArmUntil = 0
+    if (!courtPress.tap || e.type !== 'pointerup') cancelCourtMove()
+    courtPress = null
+    return
+  }
   const k = fingers.get(e.pointerId)
   if (k && game) {
     if (e.type !== 'pointerup') game.hopArmUntil = 0
     if (k === 'hop') game.releaseHop(true)
     else {
       game.tryHop()
-      if (k === 'drag') game.pointer = null
-      else game.keys.delete(k)
+      game.keys.delete(k)
     }
   }
   fingers.delete(e.pointerId)

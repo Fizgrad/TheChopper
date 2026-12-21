@@ -311,6 +311,7 @@ function fresh() {
     best: [0, 0, 0, 0, 0],
     sound: true,
     crowd: true,
+    phonePad: false,
     speed: 1,
     motion: true,
     trail: 0,
