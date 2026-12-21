@@ -527,10 +527,16 @@ function strokeTarget(g, front, point) {
   }
 }
 function suggestedKey(g, s) {
-  if (s.key) return s.key === 'f' ? 'j' : s.key
-  if (g.f.ball.chance && !g.stanceIssue('l', s.point.x)) return g.canUse('x') ? 'x' : 'l'
-  if (g.f.ball.depth < 0.44 && g.canUse('i') && !g.stanceIssue('i', s.point.x)) return 'i'
-  return s.point.x < g.x ? 'j' : 'l'
+  if (s.key && g.canUse(s.key)) return s.key === 'f' ? 'j' : s.key
+  const preferred = s.point.x < g.x ? 'j' : 'l'
+  const available = (k) => g.canUse(k) && !g.stanceIssue(k, s.point.x)
+  if (g.f.ball.chance && available('x')) return 'x'
+  if (g.f.ball.chance && available('l')) return 'l'
+  if (g.f.ball.depth < 0.44 && available('i')) return 'i'
+  if (available(preferred)) return preferred
+  return g.actionKeys.find(
+    (k) => shots[k] && k !== 'x' && (!tableKeys.includes(k) || g.zone === 0) && available(k),
+  )
 }
 function strokeCue(g, front) {
   const last = swings[+front]
@@ -561,6 +567,7 @@ function strokeCue(g, front) {
     const s = g.guide
     if (s.move || s.late) return null
     const key = suggestedKey(g, s)
+    if (!key) return null
     const back = backhand(key, s.point.x < g.x)
     const { type } = rubber(g.d.kit, g.flip, back)
     return {
@@ -819,21 +826,22 @@ function guideLayout(g, s) {
 function guideText(g, s) {
   if (g.notice) return g.notice
   if (s.move && !g.lessonKey && g.drill < 0) {
-    if (s.move === reachIssues.forehand) return '← 左移或按 J'
-    if (s.move === reachIssues.backhand) return '右移或按 L →'
+    if (s.move === reachIssues.forehand && g.canUse('j')) return '← 左移或按 ' + keyLabel(g.d, 'j')
+    if (s.move === reachIssues.backhand && g.canUse('l')) return '右移或按 ' + keyLabel(g.d, 'l') + ' →'
   }
   if (s.move) return s.move[0]
   if (s.late) return '已错过'
-  if (s.only) return s.key === 'i' ? '仅 I 爆挑' : '仅 O 救险'
+  if (s.only) return '仅 ' + keyLabel(g.d, s.key) + (s.key === 'i' ? ' 爆挑' : ' 救险')
   if (g.queue) return '已备 ' + techniques[g.queue.key].short
   if (g.lessonKey && (s.ready || g.lessonKey === 'f'))
-    return g.lessonKey.toUpperCase() + ' ' + techniques[g.lessonKey].name
+    return keyLabel(g.d, g.lessonKey) + ' ' + techniques[g.lessonKey].name
   if (g.drill === 4) return s.ready ? '判断旋转' : '看拖尾'
-  if (g.drill === 3) return 'O 放高球'
-  if (g.drill === 1) return 'I 反手爆挑'
+  if (g.drill === 3) return keyLabel(g.d, 'o') + ' 放高球'
+  if (g.drill === 1) return keyLabel(g.d, 'i') + ' 反手爆挑'
   if (s.ready) {
     const key = suggestedKey(g, s)
-    return key.toUpperCase() + ' ' + techniques[key].short
+    if (key) return keyLabel(g.d, key) + ' ' + techniques[key].short
+    return g.actionKeys.some((k) => shots[k]) ? '调整站位' : '请启用回球招式'
   }
   return g.f.ball.label
 }
@@ -1027,7 +1035,7 @@ function renderGame(g, lead, replay) {
   } else if (g.phase === 'toss') {
     label('高抛急长', 410, 382, 26, '#ffdc22')
   } else if (g.phase === 'ready' && g.drill === 2) {
-    label(g.twiddled ? '已倒板' : 'F 倒板', 640, 230, 26, '#ffe94a')
+    label(g.twiddled ? '已倒板' : keyLabel(g.d, 'f') + ' 倒板', 640, 230, 26, '#ffe94a')
   }
   // Stroke names and impact effects should never hide the ball in flight.
   if (g.phase !== 'point' && g.phase !== 'over') drawBall(g, f, lead?.toss)

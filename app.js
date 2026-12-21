@@ -89,6 +89,7 @@ const titles = {
   book: '器材图鉴',
   profile: '球员档案',
   settings: '游戏设置',
+  bindings: '招式配置器',
   help: '玩法说明',
   train: '专项训练',
   coach: '训练场',
@@ -99,6 +100,7 @@ const titles = {
 }
 let coachState
 function show(id, replace = false) {
+  if (id === 'bindings' && screen !== id) layoutEditor.begin()
   const preview = id === 'coach' && screen === 'coach' ? coachState?.snapshot() : null
   if (!replace && screen && id !== screen) previous.push(screen)
   screen = id
@@ -116,8 +118,10 @@ function show(id, replace = false) {
     c = saveCtx
   }
   coachState = id === 'coach' ? coachDemo($('#coachDemo'), course, preview) : null
+  if (id === 'bindings') layoutEditor.wire()
 }
 function back() {
+  if (screen === 'bindings' && layoutEditor.listening) return layoutEditor.handle('cancelKey')
   const zoom = modal.querySelector('.academy.expanded [data-view="zoom"]')
   if (zoom) return zoom.click()
   if (previous.length) {
@@ -196,7 +200,7 @@ function coachPage() {
     .map((key) => {
       const has = data.learned.includes(key)
       return btn(
-        `<kbd>${key.toUpperCase()}</kbd><b>${techniques[key].name}</b><small>${has ? '✓ 已学会' : '待学习'}</small>`,
+        `<kbd>${keyLabel(data, key)}</kbd><b>${techniques[key].name}</b><small>${has ? '✓ 已学会' : '待学习'}</small>`,
         'course:' + key,
         'course' + (key === course ? ' chosen' : '') + (has ? ' known' : ''),
         'aria-pressed="' + (key === course) + '"',
@@ -219,7 +223,7 @@ function coachPage() {
           <button data-view="front">正面</button><button data-view="rear">背面</button>
         </div>
       </div>
-      <div class="notes"><h3><kbd>${course.toUpperCase()}</kbd>${selected.name}${sound}</h3><p>${selected.tip}</p>
+      <div class="notes"><h3><kbd>${keyLabel(data, course)}</kbd>${selected.name}${sound}</h3><p>${instruction(selected.tip)}</p>
         <div class="beats" role="group" aria-label="分解动作">
           ${lessonBeats[course].map((note, i) => `<button data-beat="${['load', 'hit', 'finish'][i]}"><b>${[course === 'f' ? '倒板' : selected.feed ? '引拍' : '抛球', '触球', '随挥'][i]}</b>${note}</button>`).join('')}
         </div>
@@ -240,11 +244,12 @@ function coachPage() {
       </div>
     </article>
     ${row(block('入门教学', 'tutorial'), block((learned ? '复习' : '学习') + ' · ' + selected.name, 'study:' + course, true))}
-    <small>全程手动跑位，课程不消耗精力。学会的技术会常驻操作栏。</small>
+    <small>全程手动跑位，课程不消耗精力。新招式自动加入操作栏，可在设置里调整。</small>
   </div>`
 }
 const pages = {
   coach: coachPage,
+  bindings: layoutEditor.panel,
   restore:
     () => `<h3>${pendingSave.name} · Lv.${1 + Math.floor(pendingSave.xp / 100)}</h3><p>第 ${pendingSave.season} 赛季 · ${stages[pendingSave.stage]} · ${pendingSave.owned.length} 件器材</p>
  <p class="tip">确认导入会替换当前进度。保留原进度请先导出备份。</p>${row(block('取消', 'back'), block('确认替换', 'applySave', true))}`,
@@ -352,7 +357,7 @@ const pages = {
  <small><span class="${data.skills[i] >= 2 ? 'learned' : ''}">Lv.2 ${a}</span>　<span class="${data.skills[i] >= 4 ? 'learned' : ''}">Lv.4 ${b}</span></small></div>${block(data.skills[i] === 4 ? '满级' : '＋', 'upgrade:' + i, true, !data.sp || data.skills[i] === 4)}</div>`,
    )
    .join('')}`,
-  settings: () => `${[
+  settings: () => `${listing('bat', '招式配置器', '开关招式、调整按钮位置和快捷键', 'bindings')}${[
     ['phonePad', '手机方向键', '显示屏幕方向键，仍可点地跑位'],
     ['sound', '全部音效', '球拍、落台、观众与菜单音效'],
     ['crowd', '观众欢呼', '精彩回合、救球和关键分结束后响起'],
@@ -368,18 +373,20 @@ const pages = {
  ${row(block('玩法说明', 'help'), block('全屏切换', 'fullscreen'))}`,
   help: () =>
     segment(['新手入门', '进阶手法', '规则与养成'], page, 'page') +
-    [
-      `<h3>看回球点，变绿就挥拍</h3><p>按空格或点发球。台面蓝圈是来球落点，空中准星是回球点。白点进入绿区就能按键，细白线是最佳时机。黄色提示需要跑位或用指定手法。回球落上对方球台会亮绿勾。</p>
+    instruction(
+      [
+        `<h3>看回球点，变绿就挥拍</h3><p>按空格或点发球。台面蓝圈是来球落点，空中准星是回球点。白点进入绿区就能按键，细白线是最佳时机。黄色提示需要跑位或用指定手法。回球落上对方球台会亮绿勾。</p>
  <div class="guide"><kbd>WASD</kbd>手动跑位。手机轻点地面跑到目标，再点改向。按住拖动，松开停步。在设置中可开启「手机方向键」。
  <kbd>Shift</kbd>配合 WASD 跳一步，可以斜跳。手机点「跳步」后马上点地面，也可在跑动时点「跳步」。跳步消耗更多体力和重心，落地还原时移动较慢，仍能挥拍。
  <kbd>Q E R</kbd>Q 瞄左，E 瞄右，R 每板随机。键盘 ←、→、↓ 也能选落点。
  <kbd>J</kbd>反手削球，借来球上旋削出下旋。<kbd>L</kbd>正手拉球，抓机会球抢攻。<kbd>Esc</kbd>暂停或返回。</div>
  <p>对手误判时，先看他的站位，拉向另一侧空当。对手名字旁会显示这板的回击率。他勉强救起高球时可以再拉或扣杀，站稳时要防他对拉变线。</p>
- <p>开局掌握 J 和 L。到训练场向周教练学新技术，完成后会常驻操作栏。示范里点「触球」可以定格，点「放大」能逐帧查看，按对应技术键可换课对比。</p>`,
-      `<h3>周教练的技术课 · 已掌握 ${data.learned.length}/${courseKeys.length}</h3><div class="guide"><kbd>C K H</kbd>正手削、不转削、侧削。交替加转与不转扰乱节奏。<kbd>O</kbd>放高球扩大扑救范围，争取时间回位。<kbd>X</kbd>抓住冒高的机会球，正手扣杀。<kbd>P B V</kbd>高吊过渡、反手快撕或弹击、侧身抢攻。<kbd>I</kbd>近台反手爆挑，倒板换反胶可拧拉。<kbd>U</kbd>中远台放短，近台反胶摆短、颗粒磕球。<kbd>Y N M</kbd>近台拱长或劈长、侧撇、刮打。<kbd>F</kbd>倒板交换正反手胶皮，再次倒板可复原。<kbd>1 2 3 4</kbd>发球时选择勾手侧下、不转、高抛急长或勾手侧上。</div>`,
-      `<h3>11 分制 · 净胜两分</h3><p>每两分交换发球，10 平后每分交换。削球内战一局有效相持达 90 秒且双方总分不足 18 分时，从下一分开始轮换发球。接发方完成 13 次回击即得分。</p>
+ <p>开局掌握 J 和 L。到训练场向周教练学新技术，学会后默认加入操作栏。在设置或暂停菜单打开「招式配置器」，可以开关招式、拖动换位和改键。</p><p>示范里点「触球」可以定格，点「放大」能逐帧查看，按对应技术键可换课对比。</p>`,
+        `<h3>周教练的技术课 · 已掌握 ${data.learned.length}/${courseKeys.length}</h3><div class="guide"><kbd>C K H</kbd>正手削、不转削、侧削。交替加转与不转扰乱节奏。<kbd>O</kbd>放高球扩大扑救范围，争取时间回位。<kbd>X</kbd>抓住冒高的机会球，正手扣杀。<kbd>P B V</kbd>高吊过渡、反手快撕或弹击、侧身抢攻。<kbd>I</kbd>近台反手爆挑，倒板换反胶可拧拉。<kbd>U</kbd>中远台放短，近台反胶摆短、颗粒磕球。<kbd>Y N M</kbd>近台拱长或劈长、侧撇、刮打。<kbd>F</kbd>倒板交换正反手胶皮，再次倒板可复原。<kbd>1 2 3 4</kbd>发球时选择勾手侧下、不转、高抛急长或勾手侧上。</div>`,
+        `<h3>11 分制 · 净胜两分</h3><p>每两分交换发球，10 平后每分交换。削球内战一局有效相持达 90 秒且双方总分不足 18 分时，从下一分开始轮换发球。接发方完成 13 次回击即得分。</p>
  <h3>从校园到世界</h3><p>训练每组 8 球，完成 5 球达标。训练和比赛都赚经验，升级可自由加点。闯过五站赛事赢得签名装备，解锁更多海绵厚度和赞助。</p><p>存档在本机当前浏览器中。试拍室数据为游戏模拟值，正转速表示上旋，负值表示下旋。</p>`,
-    ][page] +
+      ][page],
+    ) +
     row(
       !game ? block('入门教学', 'tutorial') + block('训练场', 'coach', true) : '',
       location.protocol !== 'file:'
@@ -387,7 +394,7 @@ const pages = {
         : '',
     ),
   pause: () =>
-    `${row(block('继续对局', 'resume', true), block('操作指南', 'help'))}${row(block('设置', 'settings'), game.practice ? block('调整球拍', 'shop') : '', block(game.coaching ? '退出课程' : '退出对局', 'confirm'))}`,
+    `${row(block('继续对局', 'resume', true), block('招式配置器', 'bindings'), block('操作指南', 'help'))}${row(block('设置', 'settings'), game.practice ? block('调整球拍', 'shop') : '', block(game.coaching ? '退出课程' : '退出对局', 'confirm'))}`,
   confirm: () =>
     `<p>${game.coaching ? '退出会清除本次练习的进度，已学会的技术会保留。' : '退出将放弃这次对局的成绩。'}</p>${row(block('继续对局', 'resume', true), block('确认退出', game.coaching ? 'backCoach' : 'home'))}`,
   result: () => resultPage(),
@@ -507,6 +514,7 @@ function settle(win) {
   } else if (g.coaching) {
     if (win && !data.learned.includes(g.course)) {
       data.learned.push(g.course)
+      data.inputLayout.hidden = data.inputLayout.hidden.filter((id) => id !== g.course)
       bonus = '新技术已加入操作栏'
     }
     xp = coins = 0
@@ -606,11 +614,11 @@ function resultPage() {
     return `${confetti()}<div class="result">${icon('whistle')}
       <h3>${bonus ? '学会了' : '复习完成'} · ${techniques[g.course].name}</h3>
       <p>${g.trials} 球中成功 ${g.success} 次　已掌握 ${data.learned.length} / ${courseKeys.length}</p>
-      <p class="tip">${bonus || '操作栏已保留这项技术'}　<kbd>${g.course.toUpperCase()}</kbd> ${techniques[g.course].name}</p>
+      <p class="tip">${bonus || (data.inputLayout.hidden.includes(g.course) ? '可在招式配置器中重新开启' : '操作栏已保留这项技术')}　<kbd>${keyLabel(g.d, g.course)}</kbd> ${techniques[g.course].name}</p>
       </div>${row(block('返回训练场', 'backCoach'), block('快速对战', 'playQuick', !next), next ? block('下一课', 'nextCourse:' + next, true) : '')}`
   }
   if (g.tutorial)
-    return `<div class="result">${icon('cup')}<h3>削中反攻 · 教学完成</h3><p>用 J 反手削球稳住节奏，抓住机会用 L 正手拉球。更多技术可以找周教练学习。</p>${bonus ? '<p class="tip">' + bonus + '　' + gain + '</p>' : ''}</div>${row(block('主菜单', 'home'), block('快速对战', 'playQuick'), block('训练场', 'backCoach', true))}`
+    return `<div class="result">${icon('cup')}<h3>削中反攻 · 教学完成</h3><p>${instruction('用 J 反手削球稳住节奏，抓住机会用 L 正手拉球。更多技术可以找周教练学习。', g.d)}</p>${bonus ? '<p class="tip">' + bonus + '　' + gain + '</p>' : ''}</div>${row(block('主菜单', 'home'), block('快速对战', 'playQuick'), block('训练场', 'backCoach', true))}`
   const train = g.cfg.mode === 'train'
   return `${win ? confetti() : ''}<div class="result">${icon(win ? 'cup' : 'bat')}<h3>${g.final ? '巴黎决赛　' + g.sets.join(' : ') + '　' + (win ? '夺冠' : '惜败') : train ? (win ? '训练达标' : '继续练习') : win ? '比赛胜利' : '惜败'}</h3>
  <strong>${train ? g.success + ' / 8' : g.history.map((score) => '<span class="setScore">' + score + '</span>').join('')}</strong><p>${train ? drills[g.drill][0] : g.reason}</p></div>
@@ -656,6 +664,7 @@ function start(cfg) {
       return
     }
     if (type === 'locked') return toast(techniques[arg].name + '还没学会，去训练场找周教练')
+    if (type === 'disabled') return toast(techniques[arg].name + '已关闭，可在招式配置器中开启')
     if (type === 'shot') {
       if (arg.dir === -1) labData = arg
       recordMatchBall(game, arg)
@@ -718,11 +727,12 @@ function labMetrics(f, compact) {
   return `<b>${b.label}</b><div>${b.timing || '发球'}</div><div>${b.spin} RPM</div><div>${b.speed} km/h</div><div>下沉 ${sink} cm</div>
  <svg viewBox="0 0 210 136"><path d="M5 70H205M5 102H205" stroke="#aec0d6" stroke-dasharray="4 3"/><path d="${d}" fill="none" stroke="#ffdb4d" stroke-width="3"/><path d="${side}" fill="none" stroke="#69f2fa" stroke-width="3"/></svg><div>黄 · 弧高　蓝 · 侧拐</div>`
 }
-function actionBtn(k) {
+function actionBtn(k, profile) {
   const info = techniques[k]
-  const title = k.toUpperCase() + ' ' + info.name
+  const label = keyLabel(profile, k)
+  const title = label + ' ' + info.name
   return btn(
-    `<kbd>${k.toUpperCase()}</kbd><span>${info.short}</span>`,
+    `<kbd>${label}</kbd><span>${info.short}</span>`,
     'key:' + k,
     'action act-' + k + (serveKeys.includes(k) ? ' service' : ''),
     `title="${title}" aria-label="${title}"`,
@@ -748,7 +758,7 @@ function readyBox(g) {
   if (g.coaching) {
     title = serveCourse ? techniques[key].name : '开始跟练'
     hint = serveCourse
-      ? '按 ' + key + ' 发球，还需成功 ' + (courseGoal - g.success) + ' 次'
+      ? '按 ' + keyLabel(g.d, key) + ' 发球，还需成功 ' + (courseGoal - g.success) + ' 次'
       : techniques[g.course].feed === '短球'
         ? phoneLayout.matches
           ? '点球台前的地面上台，第一球会等你'
@@ -761,35 +771,49 @@ function readyBox(g) {
     title = g.drill < 0 ? '开始供球' : g.drill === 2 ? '基础开球' : '开始训练'
     hint = g.drill < 0 ? '点击开始连续供球' : task(g)
   }
-  const serve = btn(`${title} <kbd>${serveCourse ? key : '空格'}</kbd>`, 'key:' + key, 'block primary serve')
+  const serve = btn(
+    `${title} <kbd>${serveCourse ? keyLabel(g.d, key) : '空格'}</kbd>`,
+    'key:' + key,
+    'block primary serve',
+  )
   return `<div class="ready">${g.drill === 2 ? '' : serve}<small>${g.notice || hint}</small></div>`
 }
 function lessonHint(g, cue) {
   const phone = phoneLayout.matches
   if (g.tutorial) {
-    if (phone && g.lesson === 2) return '点左侧地面跑位，按 J 反手削球'
-    if (phone && g.lesson === 3) return '点右前方地面上台，按 L 正手拉球'
-    return lessons[g.lesson][3]
+    if (phone && g.lesson === 2) return instruction('点左侧地面跑位，按 J 反手削球', g.d)
+    if (phone && g.lesson === 3) return instruction('点右前方地面上台，按 L 正手拉球', g.d)
+    return instruction(lessons[g.lesson][3], g.d)
   }
-  const name = g.course.toUpperCase() + ' ' + techniques[g.course].name
+  const name = keyLabel(g.d, g.course) + ' ' + techniques[g.course].name
   if (g.f.ball.depth < 0.44 && g.zone !== 0)
     return (phone ? '点前方地面上台' : '按 W 上近台') + '，再用 ' + name
   if ([reachIssues.left, reachIssues.forehand].includes(cue.move))
     return (phone ? '点左侧地面' : '按 A 左移') + '，再用 ' + name
   if ([reachIssues.right, reachIssues.backhand].includes(cue.move))
     return (phone ? '点右侧地面' : '按 D 右移') + '，再用 ' + name
-  if (g.course === 'f') return g.twiddled ? '倒板成功，按 J 反手削球' : '先按 F 倒板，再按 J 反手削回'
+  if (g.course === 'f')
+    return instruction(g.twiddled ? '倒板成功，按 J 反手削球' : '先按 F 倒板，再按 J 反手削回', g.d)
   return (g.success ? '回球点变绿时按 ' : '第一球会等你，按 ') + name
 }
 function task(g) {
   if (g.drill === -1) return ''
-  return [
-    g.trials % 2 ? '退到远台回击' : '近台接短球',
-    (g.target < 0 ? 'Q 瞄左' : 'E 瞄右') + ' · I 爆挑',
-    g.twiddled ? '按 ' + g.taskSpin + ' 发' + serves[g.taskSpin] : '先 F 倒板，再按 ' + g.taskSpin + ' 发球',
-    'O 放高球救险',
-    '红色上旋 J · 黄色不转 K',
-  ][g.drill]
+  if (g.drill === 2) {
+    const serve = keyLabel(g.d, g.taskSpin)
+    return g.twiddled
+      ? '按 ' + serve + ' 发' + serves[g.taskSpin]
+      : '先 ' + keyLabel(g.d, 'f') + ' 倒板，再按 ' + serve + ' 发球'
+  }
+  return instruction(
+    [
+      g.trials % 2 ? '退到远台回击' : '近台接短球',
+      (g.target < 0 ? 'Q 瞄左' : 'E 瞄右') + ' · I 爆挑',
+      '',
+      'O 放高球救险',
+      '红色上旋 J · 黄色不转 K',
+    ][g.drill],
+    g.d,
+  )
 }
 function ui(g) {
   const inPlay = g.phase === 'in',
@@ -893,12 +917,11 @@ function ui(g) {
     // Keep controls stable during play, even while a second finger is held.
     if (!lastControls || controls.classList.contains('tapOnly') !== tapOnly) {
       if (lastControls) clearMovement()
-      const keys = [...data.learned]
-      if (g.course && !keys.includes(g.course)) keys.push(g.course)
-      const count = keys.length
+      const keys = g.actionKeys
+      const count = Math.max(1, keys.length)
       controls.className = count > 10 ? 'full' : count > 6 ? 'many' : ''
       controls.classList.toggle('tapOnly', tapOnly)
-      const columns = count <= 6 ? count : Math.ceil(count / 2)
+      controls.classList.toggle('leftHand', g.d.inputLayout.left)
       const pad = Object.entries(moveKeys).map(([k, arrow]) => padButton(k, arrow, 'move:' + k))
       const jump = btn(
         '<kbd>Shift</kbd><span>跳步</span>',
@@ -909,7 +932,7 @@ function ui(g) {
       const targets = aims.map(([k, label], i) => padButton(k, label, 'aim:' + i))
       controls.innerHTML = `<div class="movePad">${tapOnly ? '' : pad.join('')}${jump}</div>
       <div class="aim"><span>落点</span>${targets.join('')}</div>
-      <div class="actions" style="--columns:${columns};--narrow:${Math.min(count, count > 12 ? 4 : 3)}">${keys.map(actionBtn).join('')}</div>`
+      <div class="actions" style="${moveGrid(count)}">${keys.map((k) => actionBtn(k, g.d)).join('') || btn('开启招式', 'bindings', 'emptyBar')}</div>`
       fitCourt()
     }
     lastControls = state
@@ -952,6 +975,8 @@ function doAction(a) {
   const [op, arg] = a.split(':'),
     n = Number(arg)
   if (!['key', 'move', 'hop', 'listen', 'sound'].includes(op)) tone()
+  if (op === 'edit' && screen === 'bindings') return layoutEditor.handle(arg)
+  if (op === 'bindings' && game && !paused) pause()
   if (titles[op] && !['pause', 'result'].includes(op)) {
     if (op === 'help') page = 0
     show(op)
@@ -1215,7 +1240,7 @@ document.addEventListener('click', (e) => {
 })
 function gameKey(e) {
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') return 'Shift'
-  if (/^(Key[A-Z]|Digit[1-4]|Numpad[1-4])$/.test(e.code)) return e.code.at(-1).toLowerCase()
+  if (/^(Key[A-Z]|Digit[0-9]|Numpad[0-9])$/.test(e.code)) return e.code.at(-1).toLowerCase()
   return e.key.length === 1 ? e.key.toLowerCase() : e.key
 }
 document.addEventListener('keydown', (e) => {
@@ -1234,10 +1259,18 @@ document.addEventListener('keydown', (e) => {
     else if (game) pause()
     return
   }
+  if (screen === 'bindings' && layoutEditor.listening && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    if (e.key.length === 1 && e.key !== ' ') {
+      e.preventDefault()
+      if (!e.repeat) layoutEditor.setKey(gameKey(e))
+    }
+    return
+  }
   if (screen === 'coach' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.target.matches('input, select')) {
     const key = gameKey(e)
     const view = { ArrowLeft: 'prev', ArrowRight: 'next' }[key]
-    if (courseKeys.includes(key)) doAction('course:' + key)
+    const action = actionForKey(data.inputLayout, key)
+    if (action) doAction('course:' + action)
     else if (view) modal.querySelector('[data-view="' + view + '"]').click()
     else if (key === ' ' && e.target.tagName !== 'BUTTON') modal.querySelector('[data-view="play"]').click()
     else return
@@ -1251,15 +1284,10 @@ document.addEventListener('keydown', (e) => {
     game.keys.add(key)
     return
   }
-  if (
-    Object.hasOwn(aimKeys, key) ||
-    key === 'Shift' ||
-    Object.hasOwn(techniques, key) ||
-    key === ' ' ||
-    key === 'Enter'
-  ) {
+  const action = actionForKey(game.d.inputLayout, key)
+  if (Object.hasOwn(aimKeys, key) || key === 'Shift' || action || key === ' ' || key === 'Enter') {
     e.preventDefault()
-    if (!e.repeat) game.input(key)
+    if (!e.repeat) game.input(action || key)
   }
 })
 document.addEventListener('keyup', (e) => {

@@ -2749,3 +2749,292 @@ section:has(.academy) {
     font-size: 1.02rem;
   }
 }
+
+/* The preview and the live controls use the same row breaks. */
+section:has(.body[data-page='bindings']) {
+  width: min(51rem, 96vw);
+}
+.bindingHead,
+.sidePicker,
+.slotTools,
+.offSlots {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+}
+.bindingHead {
+  justify-content: space-between;
+}
+.bindingTitle,
+.bindingHead b {
+  font-size: 1.14rem;
+}
+.sidePicker {
+  border-radius: 0.84rem;
+  background: #dbeafa;
+  gap: 0;
+  padding: 0.2rem;
+}
+.sidePicker button,
+.slotTool,
+.offSlot,
+.keyChoice {
+  min-height: max(2.54rem, 38px);
+  border-radius: 0.65rem;
+  padding: 0.38rem 0.75rem;
+  background: #e1efff;
+  color: #175299;
+  gap: 0.26rem;
+  font-size: 0.93rem;
+}
+.sidePicker button {
+  background: transparent;
+  min-width: 4.6rem;
+}
+.sidePicker [aria-pressed='true'],
+.rebind {
+  color: white;
+  background: var(--blue);
+  box-shadow: inset 0 -0.15rem #16468a;
+}
+.bindingNote,
+.bindingFoot {
+  color: #4c6686;
+  font-size: 0.89rem;
+  line-height: 1.6;
+  margin-block: 0.65rem;
+}
+.slotPreview {
+  padding: 1rem 0.84rem 1.16rem;
+  border-radius: 1rem;
+  background: linear-gradient(#225487, #11345d);
+  box-shadow: inset 0 0.19rem 0.24rem #071d3b77;
+}
+.slotPreview:has(.slotGrid:empty) {
+  display: none;
+}
+.slotGrid {
+  --cols: var(--columns);
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: 0.68rem 0.5rem;
+  width: min(100%, calc(var(--cols) * 6.38rem));
+  margin-left: auto;
+}
+.slotGrid.alignLeft {
+  margin-left: 0;
+}
+.slotGrid .slot {
+  cursor: grab;
+  touch-action: none;
+  flex-direction: column;
+  padding: 0 0 0.23rem;
+  white-space: nowrap;
+  height: max(4.1rem, 52px);
+  font-size: 0.92rem;
+  position: relative;
+  gap: 0.12rem;
+  line-height: 1.12;
+  transition: filter 0.12s;
+}
+.slotGrid kbd,
+.slotTools kbd,
+.offSlots kbd {
+  font-size: 0.88rem;
+  line-height: 1.3;
+  background: #fff9;
+  color: var(--ink);
+  padding: 0.02rem 0.46rem;
+  border: 0;
+}
+.slotGrid [aria-pressed='true'] {
+  outline: 0.17rem solid var(--sun);
+  outline-offset: 0.12rem;
+}
+.slotGrid .dragging {
+  opacity: 0.35;
+  cursor: grabbing;
+}
+.slotGrid .swapHere {
+  outline: 0.22rem solid #93ffac;
+  outline-offset: 0.12rem;
+}
+.slotGrid .slotGhost {
+  position: fixed;
+  z-index: 10;
+  pointer-events: none;
+  transform: translate(-50%, -50%) rotate(-5deg);
+  filter: drop-shadow(0 0.54rem 0.33rem #091a3f70);
+}
+.slotTools {
+  margin-block: 0.84rem;
+}
+.slotTools strong {
+  flex: 1;
+}
+.turnOff {
+  color: #aa3041;
+  background: #ffe4e5;
+}
+.offSlots {
+  flex-wrap: wrap;
+  border-top: 1px solid #ccddf1;
+  padding-top: 0.72rem;
+}
+.offSlots small {
+  width: 100%;
+}
+.offSlot {
+  font-size: 0.88rem;
+  padding-inline: 0.5rem;
+}
+.keyboardGrid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+.keyChoice {
+  flex-direction: column;
+  padding: 0.28rem 0;
+  min-height: max(3.6rem, 48px);
+  border: 0.12rem solid #c2d9f2;
+  background: white;
+  gap: 0;
+}
+.keyChoice b {
+  font-size: 1.1rem;
+}
+.keyChoice small {
+  font-size: 0.77rem;
+  color: #496384;
+  line-height: 1.45;
+}
+.keyChoice.taken {
+  background: #d8edff;
+}
+.keyChoice.currentKey {
+  background: #ffe27b;
+  color: var(--ink);
+  border-color: #dc9700;
+}
+.keyChoice:disabled {
+  background: #e0e7f2;
+  color: #465574;
+}
+#controls .emptyBar {
+  background: var(--sun);
+  font-size: 1.08em;
+  min-height: 3.1em;
+  border-radius: 0.85em;
+  border: 0.16em solid var(--ink);
+  box-shadow: 0 0.2em var(--ink);
+}
+@media (max-width: 640px) {
+  .slotTools {
+    flex-wrap: wrap;
+    gap: 0.38rem;
+  }
+  .slotTools strong {
+    flex-basis: 100%;
+  }
+  .slotTool {
+    flex: 1;
+    padding-inline: 0.25rem;
+    min-height: 42px;
+  }
+  .slotTool.rebind {
+    flex: 1.46;
+  }
+  .keyboardGrid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.33rem;
+  }
+}
+@media (max-aspect-ratio: 108/100) {
+  .slotGrid {
+    --cols: var(--narrow);
+  }
+  #controls.leftHand .actions {
+    right: auto;
+    left: 2.25%;
+  }
+  #controls.leftHand :is(.movePad, .aim) {
+    left: auto;
+    right: 2.3%;
+  }
+}
+@media (aspect-ratio > 108/100) {
+  #controls.leftHand:not(.many, .full) {
+    flex-direction: row-reverse;
+  }
+  #controls.leftHand .actions {
+    margin-left: 0;
+    margin-right: auto;
+  }
+  #controls.leftHand:is(.many, .full) {
+    grid-template-columns: 1fr 23%;
+  }
+  #controls.leftHand:is(.many, .full) .actions {
+    grid-column: 1;
+  }
+  #controls.leftHand:is(.many, .full) :is(.movePad, .aim) {
+    grid-column: 2;
+  }
+}
+@media (aspect-ratio > 108/100) and (max-width: 670px) {
+  .slotGrid {
+    --cols: min(5, var(--columns));
+  }
+}
+.body[data-page='bindings'] > .row {
+  position: sticky;
+  z-index: 1;
+  bottom: -1.1rem;
+  margin-top: 0;
+  padding-block: 0.48rem 0.62rem;
+  background: #f7fbff;
+  box-shadow: 0 -0.34rem 0.32rem #f7fbffe8;
+}
+@media (max-width: 640px), (max-height: 600px) {
+  .body[data-page='bindings'] {
+    padding-block: 0.68rem 0.64rem;
+    scroll-padding-bottom: 5rem;
+  }
+  .body[data-page='bindings'] > .row {
+    bottom: -0.64rem;
+  }
+  .bindingNote,
+  .bindingFoot,
+  .slotTools {
+    margin-block: 0.42rem;
+  }
+  .bindingFoot {
+    font-size: 0.8rem;
+  }
+  .slotGrid .slot {
+    height: 48px;
+  }
+}
+@media (max-height: 440px) and (orientation: landscape) {
+  .body[data-page='bindings'] {
+    padding-inline: 0.9rem;
+  }
+  .slotGrid {
+    gap: 0.56rem 0.47rem;
+  }
+  .slotGrid .slot {
+    height: 41px;
+  }
+  .bindingHead + .bindingNote {
+    font-size: 0.8rem;
+  }
+  .bindingHead .sidePicker button {
+    min-height: 30px;
+  }
+  .slotPreview {
+    padding-block: 0.75rem 0.95rem;
+  }
+  .slotTools {
+    margin-bottom: 0;
+  }
+}

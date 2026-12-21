@@ -12,6 +12,11 @@ const {
   shots,
   serves,
   courseKeys,
+  actionForKey,
+  bindKey,
+  defaultLayout,
+  readLayout,
+  instruction,
   readSave,
   techniques,
   backhand,
@@ -24,7 +29,7 @@ const {
   careerMatch,
 } = vm.runInNewContext(
   ['model.js', 'engine.js'].map((f) => readFileSync(f, 'utf8')).join('\n') +
-    '\n;({Match,fresh,position,depthScale,aiFeed,rubber,strike,shots,serves,courseKeys,readSave,techniques,backhand,missingCourse,rivals,parisRival,parisFinal,parisStarts,parisPlan,careerMatch})',
+    '\n;({Match,fresh,position,depthScale,aiFeed,rubber,strike,shots,serves,courseKeys,actionForKey,bindKey,defaultLayout,readLayout,instruction,readSave,techniques,backhand,missingCourse,rivals,parisRival,parisFinal,parisStarts,parisPlan,careerMatch})',
 )
 function test(name, fn) {
   fn()
@@ -37,6 +42,68 @@ const trained = () => ({ ...fresh(), learned: [...courseKeys] })
 function create(options = {}, d = trained(), seed = 1) {
   return new Match({ mode: 'quick', ...options }, d, undefined, rng(seed))
 }
+test('改键不会挤掉未学招式，已用按键自动交换，跑位与落点保留', () => {
+  const p = fresh(),
+    layout = p.inputLayout
+  for (const key of [' ', 'Shift', 'Escape', ...'wasdqer', 'Enter', 'A', '12', 1]) {
+    assert(!bindKey(layout, 'j', key))
+  }
+  assert(!bindKey(layout, 'w', 'z'))
+  assert(bindKey(layout, 'j', 'l'))
+  assert(bindKey(layout, 'l', '1'))
+  assert(bindKey(layout, 'f', '0'))
+  assert.equal(actionForKey(layout, 'j'), '1')
+  assert.equal(actionForKey(layout, 'l'), 'j')
+  assert.equal(actionForKey(layout, '1'), 'l')
+  assert.equal(actionForKey(layout, 'f'), undefined)
+  assert.equal(instruction('J L F · 1 2 3 4 · 11 分制 WASD Q E R', p), 'L 1 0 · J 2 3 4 · 11 分制 WASD Q E R')
+  assert(!create({}, p).canUse('1'))
+  p.learned.push('1')
+  assert(create({}, p).canUse(actionForKey(layout, 'j')))
+  assert.deepEqual(readLayout(layout), layout)
+})
+test('存档保留自定义键位，旧存档全开，拒绝重复或无效配置', () => {
+  const old = fresh()
+  delete old.inputLayout
+  assert.deepEqual(readSave(old).inputLayout, defaultLayout())
+  const layout = { ...defaultLayout(), order: ['l', 'j'], hidden: ['j'], left: true, keys: { j: 'z' } }
+  assert.deepEqual(readSave({ ...old, inputLayout: layout }).inputLayout, readLayout(layout))
+  for (const patch of [
+    { keys: { j: 'l' } },
+    { keys: { o: 'w' } },
+    { keys: { n: ' ' } },
+    { keys: { no: 'j' } },
+    { order: ['j', 'j'] },
+    { hidden: ['x', 'x'] },
+    { hidden: ['z'] },
+    { left: 1 },
+    { keys: null },
+  ]) {
+    assert.throws(() => readSave({ ...old, inputLayout: { ...layout, ...patch } }))
+  }
+})
+test('关闭招式会阻止出手，新学招式追加，跟练和训练临时借用必用招式', () => {
+  const p = fresh()
+  p.inputLayout.order = ['l', 'j']
+  p.learned.push('f')
+  assert.equal(create({}, p).actionKeys.join(), 'l,j,f')
+  p.inputLayout.hidden = [...p.learned]
+  const events = []
+  const g = new Match({ mode: 'quick' }, p, (name, arg) => events.push([name, arg]))
+  assert.equal(g.actionKeys.length, 0)
+  g.input('f')
+  assert(!g.flip)
+  assert.deepEqual(events.at(-1), ['disabled', 'f'])
+  assert.equal(create({ mode: 'tutorial' }, p).actionKeys.join(), 'l,j')
+  assert.equal(create({ mode: 'coach', course: 'f' }, p).actionKeys.join(), 'j,f')
+  assert.equal(create({ mode: 'coach', course: 'k' }, p).actionKeys.join(), 'k')
+  assert.equal(p.learned.join(), 'j,l,f')
+  const full = trained()
+  full.inputLayout.hidden = [...courseKeys]
+  for (const [drill, expected] of ['jl', 'i', '1234f', 'o', 'jk'].entries())
+    assert.equal(create({ mode: 'train', drill }, full).actionKeys.sort().join(''), expected)
+  assert.equal(create({ mode: 'lab' }, full).actionKeys.length, 0)
+})
 // This test player supplies explicit movement, the same as holding a drag.
 function positionForBall(g) {
   const short = g.f.ball.depth < 0.44

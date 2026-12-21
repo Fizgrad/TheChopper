@@ -103,6 +103,56 @@ const courseGroups = [
   ['发球与倒板', ['f', ...serveKeys]],
 ]
 const courseKeys = courseGroups.flatMap(([, keys]) => keys)
+// Technique IDs in matches, courses and saves never change. Only translate a
+// physical key at the input boundary, so swapping two keys is unambiguous.
+const defaultLayout = () => ({ order: [], hidden: [], keys: {}, left: false })
+const bindable = (key) => typeof key === 'string' && /^[a-z0-9]$/.test(key) && !'wasdqer'.includes(key)
+const boundKey = (layout, id) => layout.keys[id] || id
+const keyLabel = (profile, id) => boundKey(profile.inputLayout, id).toUpperCase()
+const actionForKey = (layout, key) => courseKeys.find((id) => boundKey(layout, id) === key)
+function instruction(text, profile = data) {
+  return text.replace(/\b(?:[A-Z]|1 2 3 4)\b/g, (letter) => {
+    if (letter === '1 2 3 4') return serveKeys.map((id) => keyLabel(profile, id)).join(' ')
+    const id = letter.toLowerCase()
+    return courseKeys.includes(id) ? keyLabel(profile, id) : letter
+  })
+}
+function bindKey(layout, id, key) {
+  if (!courseKeys.includes(id) || !bindable(key)) return false
+  const occupied = actionForKey(layout, key)
+  const old = boundKey(layout, id)
+  if (occupied && occupied !== id) layout.keys[occupied] = old
+  layout.keys[id] = key
+  for (const k of Object.keys(layout.keys)) if (layout.keys[k] === k) delete layout.keys[k]
+  return true
+}
+function orderedMoves(profile, layout = profile.inputLayout) {
+  const ordered = layout.order.filter((id) => profile.learned.includes(id))
+  return [...ordered, ...profile.learned.filter((id) => !ordered.includes(id))]
+}
+function moveGrid(n) {
+  const count = Math.max(1, n)
+  const wide = count <= 6 ? count : Math.ceil(count / 2)
+  const narrow = Math.min(count, count > 12 ? 4 : 3)
+  return `--columns:${wide};--narrow:${narrow}`
+}
+function readLayout(value) {
+  const list = (a) =>
+    Array.isArray(a) && new Set(a).size === a.length && a.every((id) => courseKeys.includes(id))
+  if (
+    !value ||
+    !list(value.order) ||
+    !list(value.hidden) ||
+    typeof value.left !== 'boolean' ||
+    !value.keys ||
+    typeof value.keys !== 'object' ||
+    Array.isArray(value.keys) ||
+    !Object.entries(value.keys).every(([id, key]) => courseKeys.includes(id) && bindable(key)) ||
+    new Set(courseKeys.map((id) => boundKey(value, id))).size !== courseKeys.length
+  )
+    throw new Error('招式配置无效')
+  return { order: [...value.order], hidden: [...value.hidden], keys: { ...value.keys }, left: value.left }
+}
 const techniques = {
   j: {
     name: '反手削球',
@@ -312,6 +362,7 @@ function fresh() {
     sound: true,
     crowd: true,
     phonePad: false,
+    inputLayout: defaultLayout(),
     speed: 1,
     motion: true,
     trail: 0,
@@ -333,6 +384,10 @@ function readSave(input) {
   for (const [k, defaultValue] of Object.entries(profile)) {
     if (!Object.hasOwn(input, k)) continue
     const value = input[k]
+    if (k === 'inputLayout') {
+      profile.inputLayout = readLayout(value)
+      continue
+    }
     if (typeof defaultValue === 'boolean') valid(typeof value === 'boolean')
     if (typeof defaultValue === 'number' && k !== 'speed')
       valid(count(value, ranges[k], k === 'sticker' ? -1 : ['season', 'energy', 'week'].includes(k) ? 1 : 0))

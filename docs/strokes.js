@@ -1,6 +1,6 @@
 'use strict'
 // Inspect the same twenty courses, joints and ball paths as the in-game
-// coach without starting a match or accessing the player's save.
+// coach. Use the saved key bindings without changing any progress.
 ;(() => {
   const get = (id) => document.getElementById(id)
   const nav = document.querySelector('nav')
@@ -44,7 +44,7 @@
     const button = document.createElement('button')
     button.textContent = techniques[move].name
     button.dataset.key = move
-    button.title = move.toUpperCase() + ' · ' + techniques[move].tip
+    button.title = keyLabel(data, move) + ' · ' + instruction(techniques[move].tip)
     button.onclick = () => choose(move)
     nav.append(button)
   }
@@ -83,7 +83,8 @@
   addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.altKey || event.metaKey || event.target.matches('input, select')) return
     const k = event.key.toLowerCase()
-    if (courseKeys.includes(k)) choose(k)
+    const action = actionForKey(data.inputLayout, k)
+    if (action) choose(action)
     else if (k === 'arrowleft' || k === 'arrowright') seek(ms + ((k === 'arrowleft' ? -1 : 1) * 1000) / 60)
     else if (k === ' ' && !event.target.matches('button')) toggle()
     else return

@@ -677,8 +677,23 @@ class Match {
       2
     )
   }
+  // Lessons temporarily include their required moves without changing the
+  // player's normal bar or granting a technique that has not been learned.
+  required(key) {
+    if (this.tutorial || this.drill === 0) return starterKeys.includes(key)
+    if (this.coaching) return key === this.course || (this.course === 'f' && key === 'j')
+    return !!drillNeeds[this.drill]?.includes(key) || (this.drill === 4 && key === 'j')
+  }
   canUse(key) {
-    return this.d.learned.includes(key) || this.course === key
+    return (
+      this.course === key ||
+      (this.d.learned.includes(key) && (!this.d.inputLayout.hidden.includes(key) || this.required(key)))
+    )
+  }
+  get actionKeys() {
+    const keys = orderedMoves(this.d).filter((key) => this.canUse(key))
+    if (this.course && !keys.includes(this.course)) keys.push(this.course)
+    return keys
   }
   // Only the current lesson's action advances the drill. Loaned keys never
   // change the save until the third successful ball has actually landed.
@@ -825,7 +840,7 @@ class Match {
     }
     if (key === 'Enter') key = ' '
     if (key !== ' ' && !this.canUse(key)) {
-      if (Object.hasOwn(techniques, key)) this.emit('locked', key)
+      if (Object.hasOwn(techniques, key)) this.emit(this.d.learned.includes(key) ? 'disabled' : 'locked', key)
       return
     }
     if (this.phase === 'ready' && key === ' ' && this.server) {
@@ -835,7 +850,7 @@ class Match {
     if (this.lessonKey) {
       if (this.phase !== (this.server ? 'in' : 'ready')) return
       if (key !== this.lessonKey) {
-        this.message('请按 ' + this.lessonKey.toUpperCase() + ' ' + techniques[this.lessonKey].short)
+        this.message('请按 ' + keyLabel(this.d, this.lessonKey) + ' ' + techniques[this.lessonKey].short)
         return
       }
     }
@@ -1242,9 +1257,11 @@ class Match {
       const readSpin = this.lastFeed === '平击' ? 'k' : 'j'
       const unmet = [
         b.zone !== zone && (zone ? '请退到远台回击' : '请在近台回击'),
-        b.key !== 'i' ? '需用 I 爆挑' : distance(land.x, this.target) >= 0.23 && '未命中金色靶区',
+        b.key !== 'i'
+          ? '需用 ' + keyLabel(this.d, 'i') + ' 爆挑'
+          : distance(land.x, this.target) >= 0.23 && '未命中金色靶区',
         !b.flipUsed ? '发球前先倒板' : b.key !== this.taskSpin && '需发' + serves[this.taskSpin],
-        b.key !== 'o' && '需用 O 放高球',
+        b.key !== 'o' && '需用 ' + keyLabel(this.d, 'o') + ' 放高球',
         b.key !== readSpin && '需用' + shots[readSpin],
       ][this.drill]
       this.finish(unmet ? 1 : 0, unmet ? '已落台 · ' + unmet : b.label)

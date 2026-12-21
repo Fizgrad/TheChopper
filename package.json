@@ -6,8 +6,8 @@
   "scripts": {
     "build": "node build.cjs",
     "test": "node tests/engine.cjs && node tests/tactics.cjs && node tests/motion.cjs && node tests/sound.cjs && node tests/replay.cjs",
-    "test:browser": "node tests/browser.cjs",
-    "test:bundle": "node tests/browser.cjs TheChopper.html"
+    "test:browser": "node tests/browser.cjs && node tests/bindings.cjs",
+    "test:bundle": "node tests/browser.cjs TheChopper.html && node tests/bindings.cjs TheChopper.html"
   },
   "devDependencies": {
     "playwright-core": "1.66.1"
