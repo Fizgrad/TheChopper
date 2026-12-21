@@ -230,7 +230,7 @@ const techniques = {
   4: {
     name: '勾手侧上',
     short: '侧上发',
-    tip: '勾手时向侧上方摩擦，和侧下发球交替。相似的出手动作，让对手容易挑高。',
+    tip: '勾手方向与侧下相同，触球时向侧上方摩擦。球往同一侧拐，落台后弹得更高。',
   },
 }
 function nextCourse(d, current) {

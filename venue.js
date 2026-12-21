@@ -1,7 +1,6 @@
 'use strict'
 // The table, wood strips, barriers and court markings share this vanishing
 // point. The camera transforms them together, including when the view pans.
-const depthScale = 0.21
 const tableLength = 119
 const horizonY = 341 - tableLength / depthScale
 const venueStyles = [

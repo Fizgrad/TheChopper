@@ -38,8 +38,8 @@
     button:hover, a:hover { border-color: white; background: #244679 }
     :focus-visible { outline: 3px solid #91fff7; outline-offset: 3px }
     button[aria-pressed=true], #toggle { background: linear-gradient(#fff072, #ffbf1d); border-color: #fff5a8; color: #202644 }
-    nav { margin: 22px 0 18px; gap: 8px }
-    nav button { flex: 1 0 auto; padding: 8px 10px }
+    nav { display: grid; grid-template-columns: repeat(10,minmax(0,1fr)); margin: 18px 0; gap: 8px }
+    nav button { padding: 8px 0; font-size: clamp(13px, 1.46vw, 15px) }
     .stage {
       border-radius: 19px;
       overflow: hidden;
@@ -59,6 +59,8 @@
     figure + figure i { background: #5bcaff }
     canvas { display: block; width: 100%; aspect-ratio: 4 / 3 }
     .info { padding: 13px 18px; font-size: 16px }
+    #variants { display: flex; gap: 6px }
+    #variants button { padding: 4px 10px; font-size: 13px }
     #phase { color: #ffdf37; font-weight: 900; margin-right: 10px }
     output { font: 15px monospace; color: #bde9ff }
     #scrub { width: 100%; margin: 14px 0 9px; height: 28px; accent-color: #ffdc32; cursor: ew-resize }
@@ -66,13 +68,14 @@
     #toggle { min-width: 100px }
     select { appearance: auto }
     small { font-size: 14px; color: #a6cdeb }
-    @media (max-width: 700px) {
+    @media (max-width: 890px) {
       main { padding-top: 14px }
       body, .info { font-size: 14px }
-      nav { display: grid; grid-template-columns: repeat(4,1fr); margin: 14px 0 }
+      nav { grid-template-columns: repeat(5,minmax(0,1fr)); margin: 14px 0; gap: 6px }
       h1 { font-size: 16px }
       h1 b { font-size: 17px }
       button, nav button, a, select { padding: 9px 5px; font-size: 13px }
+      nav button { font-size: min(3.28vw, 14px); padding: 7px 0 }
       .info { padding: 9px 10px; min-height: 75px; gap: 3px }
       figcaption { font-size: 11px; inset: 4px auto auto 4px; padding: 2px 6px }
       .controls { width: 100%; gap: 5px }
@@ -87,7 +90,7 @@
   <main>
     <header>
       <h1><b>TheChopper</b>动作慢放</h1>
-      <a href="index.html">进入球场 ↗</a>
+      <a id="train" href="index.html#coach/j">去训练场 ↗</a>
     </header>
     <nav aria-label="选择手法"></nav>
     <section class="stage" aria-label="同一板球的两个视角">
@@ -97,23 +100,26 @@
       </div>
       <div class="info">
         <div><span id="phase"></span><span id="tip"></span></div>
+        <div id="variants" role="group" aria-label="示范手法"></div>
         <output id="time" for="scrub"></output>
       </div>
     </section>
-    <input type="range" min="-480" max="540" step="1" value="-480" id="scrub" aria-label="相对触球时刻的毫秒数">
+    <input type="range" min="-660" max="600" step="1" value="0" id="scrub" aria-label="相对触球时刻的毫秒数">
     <footer>
       <div class="controls">
         <button id="toggle">暂停</button>
         <button id="prev">上一帧</button>
         <button id="next">下一帧</button>
+        <button id="load">引拍</button>
         <button id="hit">定格触球</button>
+        <button id="finish">随挥</button>
         <select aria-label="播放速度" id="rate">
           <option value="0.25" selected>0.25 倍</option>
           <option value="0.5">0.5 倍</option>
           <option value="1">原速</option>
         </select>
       </div>
-      <small>虚线表示拍心轨迹，黄色圆点标记触球位置</small>
+      <small>虚线表示拍心轨迹，黄色光圈标记触球点</small>
     </footer>
   </main>
   <script src="icons.js"></script>
@@ -122,6 +128,7 @@
   <script src="motion.js"></script>
   <script src="venue.js"></script>
   <script src="view.js"></script>
+  <script src="demo.js"></script>
   <script src="docs/strokes.js"></script>
 </body>
 </html>

@@ -5,6 +5,7 @@ const {
   Match,
   fresh,
   position,
+  depthScale,
   aiFeed,
   rubber,
   strike,
@@ -23,7 +24,7 @@ const {
   careerMatch,
 } = vm.runInNewContext(
   ['model.js', 'engine.js'].map((f) => readFileSync(f, 'utf8')).join('\n') +
-    '\n;({Match,fresh,position,aiFeed,rubber,strike,shots,serves,courseKeys,readSave,techniques,backhand,missingCourse,rivals,parisRival,parisFinal,parisStarts,parisPlan,careerMatch})',
+    '\n;({Match,fresh,position,depthScale,aiFeed,rubber,strike,shots,serves,courseKeys,readSave,techniques,backhand,missingCourse,rivals,parisRival,parisFinal,parisStarts,parisPlan,careerMatch})',
 )
 function test(name, fn) {
   fn()
@@ -556,6 +557,56 @@ test('左右场外发球的第一跳仍在己方半台，第二跳落在对方�
           assert(Math.abs(second.x) < 1 && second.z < 0 && second.z > -1 && Math.abs(second.y) < 1e-8)
           assert(position(f, (f.bounce * f.from.z) / (f.from.z - f.land.z)).y > 0.319)
         }
+})
+test('侧旋发球在台面和透视画面都不折返，两次落台前后切线一致', () => {
+  function check(f) {
+    const first = f.firstBounce * f.bounce
+    const samples = Array.from({ length: 121 }, (_, i) => position(f, i / 120))
+    for (const value of [(p) => p.x, (p) => p.x / (1 - depthScale * p.z)]) {
+      const line = samples.map(value)
+      const travel = line.slice(1).reduce((sum, x, i) => sum + Math.abs(x - line[i]), 0)
+      assert(Math.abs(travel - Math.abs(line.at(-1) - line[0])) < 1e-8, f.ball.label)
+    }
+    const slope = (a, b) => (b.x - a.x) / (b.z - a.z)
+    for (const t of [first, f.bounce]) {
+      const p = position(f, t)
+      assert(Math.abs(p.x) <= 1 && Math.abs(p.y) < 1e-8)
+      assert(Math.abs(slope(position(f, t - 1e-7), p) - slope(p, position(f, t + 1e-7))) < 1e-4)
+    }
+    assert(Math.abs(position(f, f.bounce).x - f.land.x) < 1e-8)
+    const start = position(f, first)
+    const end = samples.at(-1)
+    const bend = (slope(f.land, end) - slope(start, f.land)) * f.dir
+    assert(bend * f.ball.side >= -1e-8)
+    if (Math.abs(f.from.x) < 0.25 && Math.abs(f.ball.side) > 1500 && Math.abs(f.land.x) > 0.4)
+      assert(Math.abs(bend) > 0.01)
+  }
+  for (const x of [-1.58, -0.66, -0.24, 0, 0.54, 1.58])
+    for (const z of [0, 1, 2])
+      for (const aim of [-1, 0, 1]) {
+        const hooks = ['1', '4'].map((key) => {
+          const g = create()
+          Object.assign(g, { x, z, aim, flip: true, rand: () => 0.5 })
+          g.start(key)
+          check(g.f)
+          assert.equal(g.f.land.x, aim * 0.78)
+          return g.f
+        })
+        assert.equal(hooks[0].ball.side, hooks[1].ball.side)
+        assert(hooks[0].ball.spin < 0 && hooks[1].ball.spin > 0)
+        assert(position(hooks[0], 1).y < position(hooks[1], 1).y)
+      }
+  for (const [ai, rival] of rivals.slice(0, -1).entries())
+    for (const [choice] of rival[5].serves.entries())
+      for (const x of [-0.8, 0.8]) {
+        const g = create({ ai })
+        g.points = [2, 0]
+        g.reset()
+        g.x = x
+        g.rand = () => (choice + 0.5) / g.style.serves.length
+        g.start()
+        check(g.f)
+      }
 })
 test('绿区两端、中心和末帧按键使用同一触球时刻，换帧率也能接到', () => {
   for (const depth of [0, 1, 2])

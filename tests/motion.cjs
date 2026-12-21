@@ -10,12 +10,26 @@ const {
   batPath,
   changeStance,
   strokeStyle,
+  strokeAction,
+  plannedStroke,
   rivalStyle,
   rivals,
   parisRival,
+  courseKeys,
+  parentMove,
+  demoFrame,
+  demoTiming,
+  demoBall,
+  demoStart,
+  demoEnd,
+  advanceDemo,
+  demoPhase,
+  lessonBeats,
 } = runInNewContext(
-  ['model.js', 'engine.js', 'motion.js'].map((f) => readFileSync(f, 'utf8')).join('\n') +
-    '\n;({Match,fresh,aiFeed,backhand,athletePose,batPath,changeStance,strokeStyle,rivalStyle,rivals,parisRival})',
+  ['model.js', 'engine.js', 'motion.js', 'demo.js'].map((f) => readFileSync(f, 'utf8')).join('\n') +
+    `\n;({Match,fresh,aiFeed,backhand,athletePose,batPath,changeStance,strokeStyle,strokeAction,
+       plannedStroke,rivalStyle,rivals,parisRival,courseKeys,parentMove,demoFrame,demoTiming,
+       demoBall,demoStart,demoEnd,advanceDemo,demoPhase,lessonBeats})`,
 )
 function test(name, fn) {
   fn()
@@ -181,4 +195,84 @@ test('读球时脚下站位固定，只有主动扣杀才出现高举动作', ()
   }
   assert.equal(strokeStyle({ key: 'l', offensive: true, chanceHit: true }), 'drive')
   assert.equal(strokeStyle({ key: 'x', offensive: true, chanceHit: true }), 'smash')
+})
+test('原速和两档慢放在不同帧率下都显示精确触球帧', () => {
+  for (const rate of [0.25, 0.5, 1])
+    for (const fps of [15, 24, 30, 60, 120, 144]) {
+      let t = demoStart
+      let hits = 0
+      do {
+        t = advanceDemo(t, (rate * 1000) / fps)
+        if (t === 0) hits++
+      } while (t !== demoStart)
+      assert.equal(hits, 1)
+    }
+})
+test('25 种示范的正背面都能在拍心触球，挥拍连贯、双手分开、肩腕在可及范围内', () => {
+  const moves = [...courseKeys, ...Object.keys(parentMove)]
+  assert.equal(moves.length, 25)
+  const paths = new Set()
+  for (const key of moves) {
+    const stops = demoTiming(key)
+    assert.equal(lessonBeats[key].length, 3)
+    assert.equal(demoPhase(key, stops.hit), '触球')
+    assert.equal(demoPhase(key, stops.finish), '随挥')
+    assert(['引拍', '抛球', '倒板'].includes(demoPhase(key, stops.load)))
+    const signature = [-410, -130, -55, 0, 70, 145].flatMap((ms) => {
+      const p = demoFrame(key, ms / 1000, true)
+      return [...center(p), p.angle * 32, p.blade * 20].map(Math.round)
+    })
+    assert(!paths.has(signature.join()), '重复动作 ' + key)
+    paths.add(signature.join())
+    for (const front of [true, false]) {
+      let last
+      for (let ms = demoStart; ms <= demoEnd; ms += 5) {
+        const p = demoFrame(key, ms / 1000, front)
+        const hit = center(p)
+        assert(dist(p.wrist, p.shoulder) <= 86.001, key)
+        assert(dist(p.freeHand, p.freeShoulder) <= 86.001, key)
+        assert(dist(p.wrist, p.freeHand) > 20, key)
+        assert(p.knees.flat().every(Number.isFinite) && p.ankles.every(Number.isFinite))
+        if (last) assert(dist(last, hit) < 7, key + ' ' + ms)
+        if (!ms) assert(dist(hit, demoBall(key, 0, front)) < 0.001, key)
+        if (Math.abs(ms) === 80) assert(dist(hit, demoBall(key, ms / 1000, front)) > 23, key)
+        last = hit
+      }
+    }
+  }
+})
+test('同形引拍能变转与不转，倒板、站位及胶皮决定台内手法', () => {
+  const at = (key, t) => center(demoFrame(key, t, true))
+  assert(dist(at('k', -0.145), at('j', -0.145)) < 0.001)
+  assert(at('k', 0.16)[1] < at('j', 0.16)[1] - 18)
+  assert.equal(strokeAction({ key: 'i', type: '反胶' }, true), 'twist')
+  assert.equal(strokeAction({ key: 'i', type: '长胶' }, true), 'i')
+  assert.equal(strokeAction({ key: 'u', type: '长胶', zone: 0 }), 'knock')
+  assert.equal(strokeAction({ key: 'u', type: '长胶', zone: 2 }), 'u')
+  assert.equal(strokeAction({ key: 'y', type: '反胶' }), 'push')
+  assert.equal(plannedStroke('b', 1, '生胶'), 'punch')
+  assert.equal(plannedStroke('b', 1, '反胶'), 'drive')
+  assert.equal(plannedStroke('j', 0, '长胶'), 'quick')
+  assert.equal(plannedStroke('j', 2, '长胶'), 'chop')
+})
+test('示范从掌心抛球，勾手侧上和侧下同向偏转、触台后分出高低', () => {
+  for (const front of [true, false]) {
+    for (const key of ['1', '2', '3', '4']) {
+      const palm = demoFrame(key, -0.66, front)
+      const ball = demoBall(key, -0.66, front)
+      assert.equal(palm.palm, 1)
+      assert(Math.abs(palm.rootX + palm.freeHand[0] - ball[0]) < 0.01)
+      assert(Math.abs(palm.rootY + palm.freeHand[1] - ball[1] - 8) < 0.01)
+      const top = demoBall(key, demoTiming(key).load / 1000, front)
+      assert(top[1] < ball[1] - (key === '3' ? 120 : 70))
+    }
+    let x = demoBall('1', 0, front)[0]
+    for (let ms = 5; ms <= demoEnd; ms += 5) {
+      const up = demoBall('4', ms / 1000, front)
+      const down = demoBall('1', ms / 1000, front)
+      assert(up[0] > x && up[0] === down[0])
+      assert(ms > 196 ? up[1] < down[1] : up[1] === down[1])
+      x = up[0]
+    }
+  }
 })

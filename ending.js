@@ -17,6 +17,8 @@ function drawReplay(g, { t, reply }) {
     athletePose(g.time, front, g.footwork[+front], {
       ...strokeTarget(g, front, point),
       kind: strokeStyle(ball),
+      action: strokeAction(ball),
+      toss: ball.serving ? clamp(1 + time / windUp, 0, 1) : 1,
       back: !!ball.back,
       waiting: front && !!shot.botMiss,
       time,

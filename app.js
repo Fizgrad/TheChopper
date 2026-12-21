@@ -95,7 +95,9 @@ const titles = {
   confirm: '结束对局',
   sponsor: '赞助合约',
 }
+let coachState
 function show(id, replace = false) {
+  const preview = id === 'coach' && screen === 'coach' ? coachState?.snapshot() : null
   if (!replace && screen && id !== screen) previous.push(screen)
   screen = id
   modal.hidden = false
@@ -111,9 +113,11 @@ function show(id, replace = false) {
     player(2, true, +portrait.dataset.rival, athletePose(2, true), false, false, 1, false)
     c = saveCtx
   }
-  if (id === 'coach') coachDemo($('#coachDemo'), course)
+  coachState = id === 'coach' ? coachDemo($('#coachDemo'), course, preview) : null
 }
 function back() {
+  const zoom = modal.querySelector('.academy.expanded [data-view="zoom"]')
+  if (zoom) return zoom.click()
   if (previous.length) {
     show(previous.pop(), true)
     return
@@ -125,6 +129,7 @@ function back() {
   leave()
 }
 function hide() {
+  coachState = null
   modal.hidden = true
   screen = ''
   previous = []
@@ -205,9 +210,32 @@ function coachPage() {
     )}
     <div class="courses">${cards}</div>
     <article class="demo">
-      <div class="gym"><canvas id="coachDemo" width="540" height="432" aria-label="周教练示范${selected.name}"></canvas><span>动作示范</span></div>
+      <div class="gym">
+        <canvas id="coachDemo" width="1100" height="832" aria-label="周教练示范${selected.name}"></canvas>
+        <span class="demoTag">动作示范 <b data-view="phase"></b></span>
+        <div class="demoViews" role="group" aria-label="示范视角">
+          <button data-view="front">正面</button><button data-view="rear">背面</button>
+        </div>
+      </div>
       <div class="notes"><h3><kbd>${course.toUpperCase()}</kbd>${selected.name}${sound}</h3><p>${selected.tip}</p>
-      <small>${selected.feed ? '来球 · ' + selected.feed : '我方发球'}　成功 ${courseGoal} 次${learned ? '完成复习' : '即可学会'}</small></div>
+        <div class="beats" role="group" aria-label="分解动作">
+          ${lessonBeats[course].map((note, i) => `<button data-beat="${['load', 'hit', 'finish'][i]}"><b>${[course === 'f' ? '倒板' : selected.feed ? '引拍' : '抛球', '触球', '随挥'][i]}</b>${note}</button>`).join('')}
+        </div>
+        <div class="demoMeta">${demoVariants[course] ? `<div class="variations" role="group" aria-label="示范手法">${demoOptions(course)}</div>` : `<small>${selected.feed ? '来球 · ' + selected.feed : '我方发球'}</small>`}
+          <small>成功 ${courseGoal} 次${learned ? '完成复习' : '即可学会'}</small>
+          <div class="frameStep" role="group" aria-label="逐帧查看">
+            <button data-view="prev" aria-label="上一帧">−1 帧</button>
+            <span data-view="time"></span>
+            <button data-view="next" aria-label="下一帧">+1 帧</button>
+          </div>
+        </div>
+      </div>
+      <div class="demoBar">
+        <button data-view="play"></button>
+        <input type="range" data-view="slider" min="${demoStart}" max="${demoEnd}" step="1" aria-label="示范进度">
+        <select data-view="rate" aria-label="示范速度"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1">1×</option></select>
+        <button data-view="zoom" aria-expanded="false">放大</button>
+      </div>
     </article>
     ${row(block('入门教学', 'tutorial'), block((learned ? '复习' : '学习') + ' · ' + selected.name, 'study:' + course, true))}
     <small>全程手动跑位，课程不消耗精力。学会的技术会常驻操作栏。</small>
@@ -344,7 +372,7 @@ const pages = {
  <kbd>Q E R</kbd>Q 瞄左，E 瞄右，R 每板随机。键盘 ←、→、↓ 也能选落点。
  <kbd>J</kbd>反手削球，借来球上旋削出下旋。<kbd>L</kbd>正手拉球，抓机会球抢攻。<kbd>Esc</kbd>暂停或返回。</div>
  <p>对手误判时，先看他的站位，拉向另一侧空当。对手名字旁会显示这板的回击率。他勉强救起高球时可以再拉或扣杀，站稳时要防他对拉变线。</p>
- <p>开局掌握 J 和 L。到训练场向周教练学新技术，完成后会常驻操作栏。</p>`,
+ <p>开局掌握 J 和 L。到训练场向周教练学新技术，完成后会常驻操作栏。示范里点「触球」可以定格，点「放大」能逐帧查看，按对应技术键可换课对比。</p>`,
       `<h3>周教练的技术课 · 已掌握 ${data.learned.length}/${courseKeys.length}</h3><div class="guide"><kbd>C K H</kbd>正手削、不转削、侧削。交替加转与不转扰乱节奏。<kbd>O</kbd>放高球扩大扑救范围，争取时间回位。<kbd>X</kbd>抓住冒高的机会球，正手扣杀。<kbd>P B V</kbd>高吊过渡、反手快撕或弹击、侧身抢攻。<kbd>I</kbd>近台反手爆挑，倒板换反胶可拧拉。<kbd>U</kbd>中远台放短，近台反胶摆短、颗粒磕球。<kbd>Y N M</kbd>近台拱长或劈长、侧撇、刮打。<kbd>F</kbd>倒板交换正反手胶皮，再次倒板可复原。<kbd>1 2 3 4</kbd>发球时选择勾手侧下、不转、高抛急长或勾手侧上。</div>`,
       `<h3>11 分制 · 净胜两分</h3><p>每两分交换发球，10 平后每分交换。削球内战一局有效相持达 90 秒且双方总分不足 18 分时，从下一分开始轮换发球。接发方完成 13 次回击即得分。</p>
  <h3>从校园到世界</h3><p>训练每组 8 球，完成 5 球达标。训练和比赛都赚经验，升级可自由加点。闯过五站赛事赢得签名装备，解锁更多海绵厚度和赞助。</p><p>存档在本机当前浏览器中。试拍室数据为游戏模拟值，正转速表示上旋，负值表示下旋。</p>`,
@@ -1187,6 +1215,16 @@ document.addEventListener('keydown', (e) => {
     else if (game) pause()
     return
   }
+  if (screen === 'coach' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.target.matches('input, select')) {
+    const key = gameKey(e)
+    const view = { ArrowLeft: 'prev', ArrowRight: 'next' }[key]
+    if (courseKeys.includes(key)) doAction('course:' + key)
+    else if (view) modal.querySelector('[data-view="' + view + '"]').click()
+    else if (key === ' ' && e.target.tagName !== 'BUTTON') modal.querySelector('[data-view="play"]').click()
+    else return
+    e.preventDefault()
+    return
+  }
   if (!game || paused || e.ctrlKey || e.metaKey || e.altKey) return
   const key = gameKey(e)
   if (Object.hasOwn(moveKeys, key)) {
@@ -1263,6 +1301,7 @@ function release(e) {
 }
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) play.addEventListener(type, release)
 window.addEventListener('resize', () => {
+  coachState?.fit()
   if (game) {
     resize()
     if (film) drawEnding()
@@ -1293,5 +1332,12 @@ modal.addEventListener('change', async (e) => {
   }
 })
 
-// A link can open match selection without starting play or touching a save.
+// Deep links open a preview, never a match, a lesson attempt or a save.
 if (location.hash === '#paris') show('paris')
+if (location.hash === '#coach' || location.hash.startsWith('#coach/')) {
+  const key = location.hash.slice(7).toLowerCase()
+  const variation = Object.hasOwn(parentMove, key)
+  if (variation || courseKeys.includes(key)) course = variation ? parentMove[key] : key
+  show('coach')
+  if (variation) modal.querySelector('[data-move="' + key + '"]').click()
+}

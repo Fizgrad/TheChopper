@@ -79,8 +79,12 @@ function racket(x, y, angle, flip, edge, face = 1) {
   c.rotate(angle)
   rect(-5, -18, 10, 30, 3, '#ffc367', ink, 2.5)
   rect(-4, -14, 3, 24, 1, '#c47639')
+  // Keep the wooden edge visible when the blade turns nearly edge-on.
+  c.save()
+  c.scale(0.14 + 0.9 * face, 1)
+  oval(0, -32, 19, 22, '#ffcc78', ink, 2.5)
+  c.restore()
   c.scale(face, 1)
-  oval(0, -32, 19, 22, '#ffcc78', ink, 3)
   oval(
     -1,
     -34,
@@ -102,7 +106,7 @@ function drawLegs(p, color) {
   for (const s of [-1, 1]) {
     const [fx, fy] = p.shoes[s > 0 ? 1 : 0]
     const thigh = [hx + s * 17, hy + 5]
-    const knee = [mix(thigh[0], fx, 0.78) + s * clamp((hy + 57) * 0.53, -1, 10), mix(hy, fy, 0.46)]
+    const knee = p.knees[s > 0 ? 1 : 0]
     const ankle = [fx, fy - 11]
     for (const [tint, w] of [
       [ink, 21],
@@ -118,6 +122,7 @@ function drawLegs(p, color) {
     line([hx + s * 25, hy], [mix(thigh[0], knee[0], 0.45) + 8 * s, hy + 12], '#fff', 3)
     c.save()
     c.translate(fx, fy)
+    c.rotate(p.ankles[s > 0 ? 1 : 0])
     c.scale(s, 1)
     c.rotate(clamp((hx * s - 5) * -0.011, -0.1, 0.24))
     path('M-12 -4L-12 -13Q-9 -18 0 -15L6 -17Q8 -12 19 -10Q25 -9 24 -3Q14 2 -12 -1Z', '#f6fbff')
@@ -185,7 +190,7 @@ function player(t, front, id, p, flip, exhaust, twiddle, edge) {
     angle: p.angle,
     flip: twist > 0 ? !backFace : backFace,
     edge,
-    face: Math.max(0.14, Math.abs(twist * (1 - 0.76 * Math.sin(p.cross * Math.PI)))),
+    face: Math.max(0.14, p.blade * Math.abs(twist * (1 - 0.76 * Math.sin(p.cross * Math.PI)))),
   }
   c.save()
   if (front) c.scale(-1, 1)
@@ -216,6 +221,7 @@ function drawHead(t, front, id, color, hair, exhaust, p) {
   c.save()
   c.translate(...p.head)
   c.rotate(p.tilt)
+  c.scale(0.94, 0.94)
   if (front) c.scale(-1, 1)
   if (front && (id === 1 || id === 4)) {
     oval(40, -34, 20, 26, hair, ink)
@@ -231,12 +237,12 @@ function drawHead(t, front, id, color, hair, exhaust, p) {
       c.save()
       c.scale(s, 1)
       oval(30, 24, 8, 4, '#fa957b')
-      if (t % 4.5 > 0.14) {
+      if (p.set > 0.45 || t % 4.5 > 0.14) {
         oval(19, 11, 10, 13, 'white')
         const look = 17 - s * p.gaze * 2.2
-        oval(look, 10, 7.8, 12, '#251d33')
-        oval(look, 15, 5, 5, '#854a38')
-        oval(look - 2, 6, 3.3, 4, 'white')
+        oval(look, 10 + p.look * 2.5, 7.8, 11.4, '#251d33')
+        oval(look, 15 + p.look * 2.5, 5, 5, '#854a38')
+        oval(look - 2, 6 + p.look * 2.5, 3.3, 4, 'white')
         path('M8 5Q18 -1 31 0L29 4Q20 1 8 9', '#171929', null)
       } else line([10, 12], [28, 10], ink, 3)
       line([9, 0], [28, -8], ink, 3.4)
@@ -274,11 +280,11 @@ function drawHead(t, front, id, color, hair, exhaust, p) {
       null,
     )
     c.save()
-    c.translate(72 * p.cross, 0)
-    c.translate(-36, 0)
-    c.rotate(-p.cross * 2.18)
+    c.translate(-21 + 39 * p.cross, 0)
+    c.scale(1 - 2 * p.cross, 1)
+    c.rotate(0.19 * p.turn - 0.24 * p.tilt + 0.05 * Math.sin(t * 6))
     c.translate(36, 0)
-    const flutter = 7 * Math.sin(t * 7)
+    const flutter = 6 * Math.sin(t * 7) + 10 * p.turn
     path(
       `M-34 -8Q-57 -4 -73 ${10 + flutter}L-98 ${7 + flutter}Q-87 ${30 + flutter} -66 20L-41 4Q-55 29 -79 ${35 + flutter}L-64 ${42 + flutter}Q-38 27 -34 -8Z`,
       color,
@@ -469,6 +475,7 @@ function sceneEvent(g, type, arg) {
       start: g.time,
       ...strokeTarget(g, front, arg.from),
       kind: strokeStyle(b),
+      action: strokeAction(b),
       back: !!b.back,
     }
     const delay = prepareStroke(g, front, swings[+front])
@@ -545,6 +552,7 @@ function strokeCue(g, front) {
       ...strokeTarget(atContact, true, position(f, 1)),
       time: (f.t - 1) * f.duration,
       kind: rivalStyle(g),
+      action: f.plan ? strokeAction(f.plan.ball) : '',
       back: f.botBack,
       waiting: !!f.botMiss,
     }
@@ -553,11 +561,14 @@ function strokeCue(g, front) {
     const s = g.guide
     if (s.move || s.late) return null
     const key = suggestedKey(g, s)
+    const back = backhand(key, s.point.x < g.x)
+    const { type } = rubber(g.d.kit, g.flip, back)
     return {
       ...strokeTarget(g, false, s.point),
       time: Math.min(0, (g.f.t - s.at) * g.f.duration),
-      kind: plannedStroke(key, g.zone),
-      back: backhand(key, s.point.x < g.x),
+      kind: plannedStroke(key, g.zone, type),
+      action: strokeAction({ key, type, zone: g.zone }, g.flip),
+      back,
       waiting: !g.queue,
     }
   }
@@ -565,7 +576,8 @@ function strokeCue(g, front) {
     const point = servePoint(g, front)
     return {
       ...strokeTarget(g, front, point),
-      time: g.phase === 'toss' ? Math.max(-0.14, -g.timer) : -0.14,
+      action: g.phase === 'toss' ? '3' : '',
+      time: g.phase === 'toss' ? -g.timer : -0.16,
       kind: 'serve',
       toss: g.phase === 'toss' ? 1 - g.timer / 0.62 : 0,
     }
@@ -579,29 +591,34 @@ function prepareStroke(g, front, stroke) {
   if (!g.d.motion || !last || g.time - last.at > 0.09) return 0
   if (stroke.kind === 'serve' && last.name === 'ready') {
     leadIn = { elapsed: 0, duration: 0.24, front, stroke }
-  } else if (!front && last.receiving) {
-    const target = athletePose(g.time, false, g.footwork[0], { ...stroke, time: 0 })
-    const distance = Math.hypot(target.rootX - last.pose.rootX, target.rootY - last.pose.rootY)
-    if (distance < 54) return 0
-    const duration = Math.min(0.14, distance * 0.0008)
-    leadIn = { from: last.pose, target, elapsed: 0, duration, front }
+  } else if (last.receiving) {
+    const target = athletePose(g.time, front, g.footwork[+front], { ...stroke, time: 0 })
+    const step = Math.hypot(target.rootX - last.pose.rootX, target.rootY - last.pose.rootY)
+    const arm = Math.hypot(target.wrist[0] - last.pose.wrist[0], target.wrist[1] - last.pose.wrist[1])
+    if (step < 28 && arm < 23) return 0
+    const duration = clamp(Math.max(step * 0.0008, arm * 0.00098), 0.042, 0.14)
+    leadIn = { from: last.pose, stroke, target, elapsed: 0, duration, front }
   } else return 0
   return leadIn.duration / g.d.speed
 }
 function leadFrame(g, dt) {
   if (!leadIn) return null
-  const { front, stroke, from, target, duration } = leadIn
+  const { front, stroke, from, duration } = leadIn
   leadIn.elapsed += dt
   const k = leadIn.elapsed / duration
   if (k >= 1) {
     leadIn = null
     return null
   }
-  if (stroke) {
-    const cue = { ...stroke, time: Math.max(-0.14, (k - 1) * duration), toss: k }
+  if (stroke.kind === 'serve') {
+    const cue = { ...stroke, time: Math.max(-0.34, (k - 1) * 0.37), toss: k }
     return { front, pose: athletePose(g.time, front, g.footwork[+front], cue), toss: k }
   }
-  return { front, pose: changeStance(from, target, k) }
+  // Join the real swing a little before impact so a late pivot does not
+  // straighten the racket path or come to a stop as the ball arrives.
+  const cue = { ...stroke, time: (k - 1) * duration }
+  const swing = athletePose(g.time, front, g.footwork[+front], cue)
+  return { front, pose: k >= 0.8 ? swing : changeStance(from, swing, k / 0.8) }
 }
 function matchPose(g, front) {
   const index = +front
@@ -609,7 +626,8 @@ function matchPose(g, front) {
   const cue = strokeCue(g, front)
   const receiving = g.phase === (front ? 'out' : 'in')
   const name = receiving ? cue?.kind + '/' + !!cue?.back + '/' + !!cue?.waiting : g.phase
-  const pose = athletePose(g.time, front, g.footwork[index], cue)
+  const twiddle = !front && g.time - g.lastFlip < 0.2 ? (g.time - g.lastFlip) / 0.2 : 0
+  const pose = athletePose(g.time, front, g.footwork[index], twiddle ? { ...cue, twiddle } : cue)
   let blend = previous?.blend
   if (previous?.name !== name) {
     blend = null
@@ -1007,75 +1025,4 @@ function renderGame(g, lead, replay) {
   // Stroke names and impact effects should never hide the ball in flight.
   if (g.phase !== 'point' && g.phase !== 'over') drawBall(g, f, lead?.toss)
   c.restore()
-}
-
-// A slow demonstration uses the same joints and bat path as live rallies.
-function coachDemo(el, key) {
-  const course = techniques[key]
-  const stroke = key === 'f' ? 'j' : key
-  const back = backhand(stroke, course.x < 0, !course.feed)
-  const kind = course.feed ? plannedStroke(stroke, course.feed === '短球' ? 0 : 1) : 'serve'
-  const dx = back ? -103 : 103,
-    dy = key === 'x' ? -133 : -98
-  const animate = data.motion && !matchMedia('(prefers-reduced-motion: reduce)').matches
-  const start = performance.now()
-  function frame(now) {
-    if (!el.isConnected) return
-    const time = animate ? ((now - start) % 2580) / 2050 - 0.59 : -0.015
-    const toss = clamp(1 + time / 0.5, 0, 1)
-    const pose = athletePose(2 + time, true, null, {
-      kind,
-      back,
-      time: kind === 'serve' ? Math.max(-0.14, time) : time,
-      dx,
-      dy,
-      toss,
-    })
-    const screen = c
-    c = el.getContext('2d')
-    c.clearRect(0, 0, el.width, el.height)
-    c.save()
-    c.lineCap = c.lineJoin = 'round'
-    c.scale(1.76, 1.76)
-    c.translate(153 + (back ? -21 : 21), 219)
-    player(
-      2 + time,
-      true,
-      rivals.length,
-      pose,
-      key === 'f',
-      false,
-      key === 'f' ? clamp((time + 0.46) * 5, 0, 1) : 1,
-      undefined,
-    )
-    const ballAt = (t) => {
-      if (kind === 'serve' && t < 0) {
-        const u = clamp(1 + t / 0.5, 0, 1)
-        return [-dx, dy - Math.sin(u * Math.PI) * (key === '3' ? 88 : 47)]
-      }
-      const h = ['chop', 'side', 'touch'].includes(kind)
-        ? 82
-        : kind === 'smash'
-          ? -96
-          : kind === 'lob'
-            ? 540
-            : 264
-      return [-dx * (1 - 4.5 * Math.abs(t)), dy - (t > 0 ? h : -310) * t + t * t * 470]
-    }
-    if (time > -0.54 && time < 0.54) {
-      c.globalAlpha = clamp((0.54 - Math.abs(time)) * 10, 0, 1)
-      for (let i = 3; i > 0; i--) oval(...ballAt(time - i * 0.019), 7 - i, 7 - i, '#ffdb658a')
-      const [x, y] = ballAt(time)
-      oval(x, y, 7, 7, '#ffcf2a', ink, 1.8)
-      oval(x - 2, y - 2.4, 2.7, 2.5, '#fff')
-      if (time > 0 && time < 0.13) {
-        c.globalAlpha = 1 - time / 0.13
-        oval(x, y, 7 + time * 182, 7 + time * 182, null, '#fff', 3)
-      }
-    }
-    c.restore()
-    c = screen
-    if (animate) requestAnimationFrame(frame)
-  }
-  frame(start)
 }

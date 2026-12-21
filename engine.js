@@ -2,6 +2,8 @@
 // Table coordinates: x ±1 at sidelines, z ±1 at end lines. Positive z faces the player.
 // X is measured in half-table widths. Include the run-out beyond both sidelines.
 const courtLimit = 1.58
+// Shared by the table projection and the serve's apparent heading.
+const depthScale = 0.21
 const aimKeys = { q: -1, e: 1, r: 0, ArrowLeft: -1, ArrowRight: 1, ArrowDown: 0, ArrowUp: 0 }
 const namesByKey = (keys) => Object.fromEntries(keys.map((key) => [key, techniques[key].name]))
 const shots = namesByKey(courseKeys.filter((key) => key !== 'f' && !serveKeys.includes(key)))
@@ -71,7 +73,8 @@ function strike({ key, zone, back, kit, flip, incoming, skill, quality, aim, ser
     label = serves[key] || '基础开球'
     speed = key === '3' ? 62 : key === '2' ? 39 : 32
     spin = ({ 1: -3440, 2: 60, 3: 1550, 4: 3060 }[key] || 0) * (inverted ? 1 : long ? 0.33 : 0.6)
-    side = key === '1' ? -2550 : key === '4' ? 2650 : 0
+    // Both hook serves brush the same side of the ball.
+    side = key === '1' || key === '4' ? -2550 : 0
     depth = key === '3' ? 0.9 : key === '2' ? 0.62 : key === ' ' ? 0.68 : 0.35
     arc = 0.46
     if (long && key === '2') label = '颗粒拱发'
@@ -251,7 +254,7 @@ function familiarShot(g, shot, x) {
 }
 // Decide before the bounce so the opponent's footwork and backswing reveal
 // the intended stroke. A misread can still interrupt it with a weak return.
-function parisPlan(g, shot, x) {
+function parisPlan(g, shot, x, contactX = x) {
   const last = g.f?.ball
   const critical = Math.max(...g.points) >= 9
   const risk = g.rand()
@@ -259,7 +262,7 @@ function parisPlan(g, shot, x) {
   const pivot =
     shot.key === 'o' ||
     (shot.depth >= 0.44 && x > 0.12 && x < (critical ? 0.85 : 0.61) && (critical || forced) && risk < 0.46)
-  const back = !pivot && x * 1.11 + (shot.side || 0) / 20000 > g.botX * 0.32 + 0.035
+  const back = !pivot && contactX > g.botX * 0.32 + 0.035
   const open = openSide(g)
   const play = (label, stroke, target, ...spec) => replyPlan(back, target, label, stroke, ...spec)
   if (shot.key === 'o') return play('高压扣杀', 'smash', open * 0.74, 86, 2200, 0, 0.26, 0.89)
@@ -311,8 +314,8 @@ function parisPlan(g, shot, x) {
 }
 // Each pattern reads the previous ball the opponent actually played, including
 // its depth and side. A short return or a change of spin can break the pattern.
-function rallyPlan(g, shot, x) {
-  if (g.paris) return parisPlan(g, shot, x)
+function rallyPlan(g, shot, x, contactX = x) {
+  if (g.paris) return parisPlan(g, shot, x, contactX)
   const prev = g.f?.ball
   const short = shot.depth < 0.44
   const heavy = shot.spin < -2800
@@ -320,7 +323,7 @@ function rallyPlan(g, shot, x) {
   const read = loose && g.repeat >= 1 && shot.key === g.last?.key
   const high = shot.key === 'o'
   const pivot = g.ai === 3 && !short && x > 0.14 && g.botX > -0.46 && g.aiStamina > 20
-  const back = !high && !pivot && x * 1.11 + (shot.side || 0) / 20000 > g.botX * 0.32 + 0.035
+  const back = !high && !pivot && contactX > g.botX * 0.32 + 0.035
   const open = openSide(g)
   const wide = open * (loose ? 0.88 : 0.68 + g.rand() * 0.12)
   const body = clamp(g.x * 0.84, -0.68, 0.68)
@@ -486,7 +489,6 @@ function prepareRival(g, f) {
   const live = !g.practice && !g.coaching && !g.tutorial
   const attack = live && ball.chanceHit
   const misread = attack && !g.f?.ball.lob
-  const plan = live && !attack ? rallyPlan(g, ball, land.x) : null
   const short = ball.depth < 0.44
   const z = short ? 0 : attack ? clamp(ball.depth * 1.42 - 0.28, 0.45, 1.2) : g.style.depth
   if (live && !short) {
@@ -497,7 +499,14 @@ function prepareRival(g, f) {
     f.duration += (z - 1) * 0.083
     f.bounce = untilBounce / f.duration
   }
+  // Meet extreme cross-court serves earlier along the same line instead of
+  // stretching the receiver beyond the sideline or bending the ball back.
+  if (ball.serving) {
+    const endX = serveX(f, f.to.z)
+    if (Math.abs(endX) > 1.4) f.to.z = mix(land.z, f.to.z, (1.4 - Math.abs(land.x)) / distance(endX, land.x))
+  }
   const contact = position(f, 1)
+  const plan = live && !attack ? rallyPlan(g, ball, land.x, contact.x) : null
   // The right-handed opponent faces the camera. Do not force a pivot
   // when scrambling to defend a chance ball.
   const back = plan?.back ?? (ball.key !== 'o' && contact.x * 0.84 > g.botX + 0.025)
@@ -516,6 +525,30 @@ function prepareRival(g, f) {
 function servePoint(g, front = false) {
   if (front) return { x: g.botX - 0.22, y: 0.52, z: -1.13 }
   return { x: g.x + 0.24, y: 0.22, z: 1.33 + 0.48 * g.z }
+}
+// One horizontal curve through both bounces. p measures distance along the
+// table (0 at release, 1 at the chosen landing), independent of the bounce clock.
+function serveX(f, z) {
+  const { from, land, to, ball, firstBounce: first = 0.28 } = f
+  const span = land.z - from.z
+  const p = (z - from.z) / span
+  const end = (to.z - from.z) / span
+  // x'(p) = dx + bend * (2p - 1). Limit the spin on narrow lines so the
+  // initial heading or a late rebound cannot turn back across the target.
+  const origin = clamp(from.x, -0.96, 0.96)
+  const dx = land.x - origin
+  // The same test in perspective. For x / (1 - depthScale * z), the
+  // derivative has the sign of dx + r*origin + bend*(2p - 1 - r*p²).
+  const r = (depthScale * span) / (1 - depthScale * from.z)
+  const room = (v, factor) => Math.abs(v) / (v * ball.side < 0 ? factor : 1)
+  const limit = 0.85 * Math.min(room(dx, 2 * end - 1), room(dx + r * origin, 2 * end - 1 - r * end * end))
+  const bend = clamp(ball.side / 9000, -limit, limit)
+  // From outside the sideline, ease onto a legal line before the first
+  // bounce. The correction and its slope both vanish at table contact.
+  const raw = mix(from.x, land.x, first) + bend * first * (first - 1)
+  const extra = (raw - clamp(raw, -0.96, 0.96)) / (1 - first)
+  const x = mix(from.x - extra, land.x, p) + bend * p * (p - 1)
+  return x + extra * Math.max(0, 1 - p / first) ** 2
 }
 function position(f, t) {
   const { from, to, ball, dir, land, bounce } = f
@@ -538,16 +571,9 @@ function position(f, t) {
   const first = f.firstBounce ?? 0.28
   const q = t / bounce,
     u = (t - bounce) / (1 - bounce)
-  let x, y, z
+  let y, z
   if (q <= 1) {
     z = mix(from.z, land.z, q)
-    x = mix(from.x, land.x, q) + (Math.sin(q * Math.PI) * ball.side) / 21000
-    // Steer wide-angle serves back onto the server's half before crossing the net.
-    if (ball.serving) {
-      const raw = mix(from.x, land.x, first) + (Math.sin(first * Math.PI) * ball.side) / 21000
-      const correction = clamp(raw, -0.92, 0.92) - raw
-      x += correction * (q < first ? q / first : (1 - q) / (1 - first))
-    }
     if (ball.serving && q < first) {
       const a = q / first
       y = from.y * (1 - a) + a * (1 - a) * 0.48
@@ -561,13 +587,17 @@ function position(f, t) {
       y = height * (1 - a) + 4 * a * (1 - a) * Math.max(clearance, ball.arc)
     }
   } else {
-    x = mix(land.x, to.x, u) + (ball.side / 20000) * u * u
     z = mix(land.z, to.z, u)
     y =
       (ball.chance ? 1 : ball.arc * 0.43 + 0.21 + ball.spin / 37000) *
       (u * 2 - u * u * 1.22) *
       (1 - ball.wobble * 0.27 * u)
   }
+  if (ball.serving) return { x: serveX(f, z), y, z }
+  const x =
+    q <= 1
+      ? mix(from.x, land.x, q) + (Math.sin(q * Math.PI) * ball.side) / 21000
+      : mix(land.x, to.x, u) + (ball.side / 20000) * u * u
   // Wobble dies away at table contact, exactly at the marked landing point.
   const drift = Math.sin(Math.PI * (q <= 1 ? q : u))
   return { x: x + ball.wobble * 0.032 * Math.sin(t * 19) * drift, y, z }

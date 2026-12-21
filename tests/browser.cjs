@@ -31,6 +31,56 @@ async function check() {
   assert.equal(await read('data.learned.join()'), 'j,l')
   await click('coach')
   assert.equal(await read("document.querySelectorAll('.course').length"), 5)
+  const view = (name) => p.locator('[data-view="' + name + '"]')
+  const beat = (name) => p.locator('[data-beat="' + name + '"]')
+  await beat('hit').click()
+  assert.equal(await view('phase').textContent(), '触球')
+  assert.equal(await view('slider').inputValue(), '0')
+  await view('rear').click()
+  await view('rate').selectOption('0.25')
+  await view('zoom').click()
+  await view('prev').click()
+  assert.equal(await view('time').textContent(), '-17 ms')
+  await press('ArrowRight')
+  assert.equal(await view('time').textContent(), '0 ms')
+  await press('j')
+  assert.equal(await read('course'), 'j')
+  assert.equal(await view('rate').inputValue(), '0.25')
+  assert.equal(await view('rear').getAttribute('aria-pressed'), 'true')
+  assert.equal(await view('zoom').getAttribute('aria-expanded'), 'true')
+  await beat('finish').click()
+  await p.locator('[data-move="quick"]').click()
+  assert.equal(await view('slider').inputValue(), String(await read("demoTiming('quick').finish")))
+  assert((await beat('finish').textContent()).includes('小幅收拍'))
+  await press('Escape')
+  assert.equal(await read('screen'), 'coach')
+  assert.equal(await view('zoom').getAttribute('aria-expanded'), 'false')
+  await view('front').click()
+  const previews = await p.evaluate(() => {
+    const visited = []
+    for (const k of courseKeys) {
+      doAction('course:' + k)
+      const moves = demoVariants[k] ? [k, demoVariants[k][1]] : [k]
+      for (const move of moves) {
+        document.querySelector('[data-move="' + move + '"]')?.click()
+        for (const [name, ms] of Object.entries(demoTiming(move))) {
+          document.querySelector('[data-beat="' + name + '"]').click()
+          const shown = +document.querySelector('[data-view="slider"]').value
+          if (shown !== ms) throw Error(move + ' ' + name + ' ' + shown)
+        }
+        visited.push(move)
+      }
+    }
+    doAction('course:c')
+    return visited
+  })
+  assert.equal(new Set(previews).size, 25)
+  assert.equal(await read('data.learned.join()'), 'j,l')
+  await view('play').click()
+  await p.waitForFunction(
+    () => +document.querySelector('[data-view="slider"]').value !== demoTiming('c').finish,
+  )
+  console.log('✓ 25 种动作示范、分解定格、换手法、正背视角、逐帧和放大')
   await click('listen')
   await p.waitForFunction(() => ctxAudio?.state === 'running')
   assert(await read("samples.has('c:反胶')"))
@@ -513,6 +563,14 @@ async function check() {
         const mid = leadFrame(game, leadIn.duration / 2)
         if (!(mid.pose.rootX < previous.rootX && mid.pose.rootX > leadIn.target.rootX)) errors.push('step')
         renderGame(game, mid)
+        const approach = leadFrame(game, leadIn.duration * 0.4)
+        const expected = athletePose(game.time, false, game.footwork[0], {
+          ...leadIn.stroke,
+          time: -0.1 * leadIn.duration,
+        })
+        const bat = bladeCenter(approach.pose)
+        const path = bladeCenter(expected)
+        if (Math.hypot(bat[0] - path[0], bat[1] - path[1]) > 0.001) errors.push('stroke path')
         if (leadFrame(game, 0.15) || game.f.t !== 0) errors.push('pivot end')
       }
       renderGame(game)
@@ -839,11 +897,71 @@ async function check() {
     })
     assert.deepEqual(overflow, [], width + 'px 溢出 ' + JSON.stringify(overflow))
   }
+  await p.goto(url + '#coach/j')
+  await p.reload()
+  assert.deepEqual(await read('[screen,course,!!game]'), ['coach', 'j', false])
   await p.goto(url + '#paris')
   await p.reload()
   assert.equal(await read('screen'), 'paris')
-  assert.deepEqual(errors, [])
   console.log('✓ 九种尺寸下检查跑位、按键、准星、双方拍心、手臂遮挡、球体缩放与触台位置，无浏览器错误')
+  if (!url.endsWith('TheChopper.html')) {
+    await p.emulateMedia({ reducedMotion: 'reduce' })
+    await p.goto(new URL('docs/strokes.html#twist', url).href)
+    await p.evaluate(() => document.fonts.ready)
+    assert.equal(await p.locator('#phase').textContent(), '触球')
+    assert.equal(await p.locator('nav [aria-pressed=true]').getAttribute('data-key'), 'i')
+    assert.equal(await p.locator('#variants [aria-pressed=true]').textContent(), '拧拉')
+    const moves = await read('courseKeys.flatMap(k => demoVariants[k] ? [k,demoVariants[k][1]] : [k])')
+    for (const key of moves) {
+      await p
+        .locator('nav [data-key="' + key + '"], #variants [data-move="' + key + '"]')
+        .first()
+        .click()
+      await p.waitForFunction(
+        (k) =>
+          location.hash === '#' + k &&
+          document.querySelector('#tip').textContent.startsWith(lessonBeats[k][0]),
+        key,
+      )
+      for (const name of ['load', 'hit', 'finish']) {
+        await p.locator('#' + name).click()
+        const ms = await p.evaluate(([k, id]) => demoTiming(k)[id], [key, name])
+        assert.equal(await p.locator('#scrub').inputValue(), String(ms))
+      }
+    }
+    await p.locator('#hit').click()
+    await p.locator('#prev').click()
+    assert.equal(await p.locator('#time').textContent(), '-17 ms')
+    await press('ArrowRight')
+    assert.equal(await p.locator('#time').textContent(), '0 ms')
+    await press('j')
+    await p.waitForSelector('nav [data-key=j][aria-pressed=true]')
+    await p.locator('#toggle').click()
+    await p.waitForFunction(() => +document.querySelector('#scrub').value > 0)
+    for (const [width, height] of [
+      [320, 568],
+      [390, 844],
+      [812, 375],
+      [1280, 720],
+    ]) {
+      await p.setViewportSize({ width, height })
+      assert(await read('document.body.scrollWidth <= innerWidth'))
+      assert(
+        await read(
+          '[...document.querySelectorAll("canvas")].every(el => el.clientWidth > 120 && el.clientHeight > 120)',
+        ),
+      )
+    }
+    await p.locator('[data-move="quick"]').click()
+    await p.waitForSelector('#train[href="index.html#coach/quick"]')
+    await p.locator('#train').click()
+    await p.waitForSelector('#coachDemo')
+    assert.equal(await read('course'), 'j')
+    assert.equal(await p.locator('.variations [aria-pressed=true]').getAttribute('data-move'), 'quick')
+    assert.equal(await view('phase').textContent(), '触球')
+    console.log('✓ 双视角慢放页，25 种手法、视图尺寸、键盘切换及分解定格')
+  }
+  assert.deepEqual(errors, [])
 }
 check()
   .catch((e) => {
