@@ -52,6 +52,9 @@ async function playerPage(i, url) {
   await p.evaluate(() => document.fonts.ready)
   if (!url.endsWith('#lan')) await click(p, 'lan')
   await p.locator('#lanCode').waitFor()
+  assert((await p.locator('#lanNetwork').innerText()).includes('同一局域网'))
+  assert((await p.locator('.duelInfo').textContent()).includes('同一局域网'))
+  assert(!/联网配对|需要联网|PeerJS/.test(await p.locator('.duelBody').textContent()))
   return p
 }
 async function playBall(p) {
@@ -85,6 +88,47 @@ async function ensureReady(pair, n) {
       wait(p, (total) => game?.phase === 'ready' && game.readyToServe && game.total === total, n),
     ),
   )
+}
+// Both players aim left, so from the other end of the table every ball
+// arrives on the forehand. Only real keyboard and touch events control play.
+async function driveRally([a, b]) {
+  await Promise.all([a.keyboard.press('q'), b.keyboard.press('q')])
+  await a.keyboard.down('d')
+  await wait(a, () => game.x >= 0.85)
+  await a.keyboard.up('d')
+  await b.locator('.serve').tap()
+  await wait(a, () => game.phase === 'in')
+  const [x, y] = await b.evaluate(() => {
+    const v = courtCamera(1, game.d.motion)
+    return [innerWidth / 2 + 0.92 * v.spacing, v.feet]
+  })
+  await b.touchscreen.tap(x, y)
+  const speeds = []
+  for (let n = 1; n <= 8; n++) {
+    const [player, other] = n % 2 ? [a, b] : [b, a]
+    await wait(player, () => game.phase === 'in' && game.receive('l').ready && game.f.t >= game.inputAt - 0.1)
+    if (n === 8) await player.keyboard.press('e')
+    if (player === a) await player.keyboard.press('l')
+    else await action(player, 'key:l').tap()
+    await wait(other, () => game.phase === 'in')
+    const [first, second] = await Promise.all(
+      [a, b].map((p) =>
+        p.evaluate(() => [game.f.ball.drives, game.f.ball.speed, game.f.duration, game.f.bounce]),
+      ),
+    )
+    assert.deepEqual(first, second)
+    assert.equal(first[0], n)
+    speeds.push(first[1])
+  }
+  assert(speeds[7] > speeds[0] * 1.28)
+  await a.keyboard.down('a')
+  await a.keyboard.press('Shift')
+  await a.keyboard.up('a')
+  await wait(a, () => game.phase === 'in' && game.receive('j').ready)
+  await a.keyboard.press('j')
+  await wait(b, () => game.phase === 'in')
+  for (const p of [a, b]) assert(await p.evaluate(() => game.f.ball.drives === 0 && game.f.ball.speed < 45))
+  console.log('✓ 双端实际对拉 ' + speeds.join(' → ') + ' km/h，换线后跳步反手削球，两端同步降速')
 }
 async function play(pair, n) {
   await ensureReady(pair, n)
@@ -194,8 +238,7 @@ async function run() {
   await ensureReady(pair, 0)
   assert.equal(await a.evaluate(() => game.server), 1)
   assert.equal(await b.evaluate(() => game.server), 0)
-  await b.locator('.serve').tap()
-  await wait(a, () => game.phase === 'in')
+  await driveRally(pair)
   await click(b, 'pause', 'confirm', 'home')
   await wait(a, () => screen === 'lanLost' && !game)
   await click(a, 'lanNew')

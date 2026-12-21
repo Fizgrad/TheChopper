@@ -343,7 +343,8 @@ const pages = {
       })
       .join(''),
   lab: () => `<div class="intro">${icon('lab')}<div><h3>发球机试拍</h3><p>无限来球，实时测量旋转、球速和落台轨迹。暂停后可重新配拍。</p></div></div>
- <div class="caption">来球类型</div>${segment(['爆冲', '高吊', '下旋短球', '不转快球', '追身球'], feed, 'feed')}
+ <div class="caption">来球类型</div>${segment(['爆冲', '高吊', '下旋短球', '不转快球', '追身球', '重下旋', '左右侧旋', '连续对拉'], feed, 'feed')}
+ ${feeds[feed] === '对拉' ? '<p class="tip">连续拉球会逐板加速。试试削一板，把球速降下来。</p>' : feeds[feed] === '侧旋' ? '<p class="tip">左右侧旋交替落在中线。固定瞄左或瞄右，用同一手法回球，观察落点偏移。</p>' : ''}
  ${kitLine()}${row(block('训练场', 'coach'), block('开始试拍', 'start:lab', true))}`,
   profile:
     () => `<div class="intro"><span class="avatar"></span><div><h3>${data.name}　Lv.${level()}</h3><p>${sets[data.title][4]}　·　经验 ${data.xp % 100} / 100</p></div></div>
@@ -397,7 +398,9 @@ const pages = {
  <kbd>Shift</kbd>配合 WASD 跳一步，可以斜跳。手机点「跳步」后马上点地面，也可在跑动时点「跳步」。跳步消耗更多体力和重心，落地还原时移动较慢，仍能挥拍。
  <kbd>Q E R</kbd>Q 瞄左，E 瞄右，R 每板随机。键盘 ←、→、↓ 也能选落点。
  <kbd>J</kbd>反手削球，借来球上旋削出下旋。<kbd>L</kbd>正手拉球，抓机会球抢攻。<kbd>Esc</kbd>暂停或返回。</div>
- ${!game || game.duel ? '<p>局域网对战中，双方输入相同的六位配对码就能开局。有黄点的一方发球，接发方可提前移动。按暂停会让双方一起暂停。</p>' : ''}
+ <h3>对拉提速与读转</h3><p>连续拉冲、快撕和挑打从第二板开始提速，第八板达到上限。比分下方会显示对拉板数和这一板的球速。想喘口气，削一板、摆短或放高球就能打断提速。</p>
+ <p>尾迹越长，球速越快。球边的光弧越亮，旋转越强。橙红色代表上旋，落台后前冲，可以借力反拉或用长胶削回。青蓝色代表下旋，落台后减速，拉球时要向上摩擦。紫色斜环代表侧旋，会把回球带偏。站稳后看准绿区白线挥拍，能减轻偏移。</p>
+ ${!game || game.duel ? '<p>双人对战时，两台设备需在同一局域网。双方输入相同的 6 位配对码就能开局。有黄点的一方发球，接发方可提前移动。按暂停会让双方一起暂停。</p>' : ''}
  ${game?.duel ? '' : '<p>对手误判时，先看他的站位，拉向另一侧空当。对手名字旁会显示这板的回击率。他勉强救起高球时可以再拉或扣杀，站稳时要防他对拉变线。</p>'}
  <p>开局掌握 J 和 L。到训练场向周教练学新技术，学会后默认加入操作栏。在设置或暂停菜单打开「招式配置器」，可以开关招式、拖动换位和改键。</p><p>示范里点「触球」可以定格，点「放大」能逐帧查看，按对应技术键可换课对比。</p>`,
         `<h3>周教练的技术课 · 已掌握 ${data.learned.length}/${courseKeys.length}</h3><div class="guide"><kbd>C K H</kbd>正手削、不转削、侧削。交替加转与不转扰乱节奏。<kbd>O</kbd>放高球扩大扑救范围，争取时间回位。<kbd>X</kbd>抓住冒高的机会球，正手扣杀。<kbd>P B V</kbd>高吊过渡、反手快撕或弹击、侧身抢攻。<kbd>I</kbd>近台反手爆挑，倒板换反胶可拧拉。<kbd>U</kbd>中远台放短，近台反胶摆短、颗粒磕球。<kbd>Y N M</kbd>近台拱长或劈长、侧撇、刮打。<kbd>F</kbd>倒板交换正反手胶皮，再次倒板可复原。<kbd>1 2 3 4</kbd>发球时选择勾手侧下、不转、高抛急长或勾手侧上。</div>`,
@@ -412,11 +415,13 @@ const pages = {
         ? '<a class="block replay" href="docs/strokes.html" target="_blank" rel="noopener">动作慢放 ↗</a>'
         : '',
     ),
-  pause: () => game.duel ? Lan.pausePage() :
-    `${row(block('继续对局', 'resume', true), block('招式配置器', 'bindings'), block('操作指南', 'help'))}${row(block('设置', 'settings'), game.practice ? block('调整球拍', 'shop') : '', block(game.coaching ? '退出课程' : '退出对局', 'confirm'))}`,
+  pause: () =>
+    game.duel
+      ? Lan.pausePage()
+      : `${row(block('继续对局', 'resume', true), block('招式配置器', 'bindings'), block('操作指南', 'help'))}${row(block('设置', 'settings'), game.practice ? block('调整球拍', 'shop') : '', block(game.coaching ? '退出课程' : '退出对局', 'confirm'))}`,
   confirm: () =>
     `<p>${game.duel ? '退出后双方将断开连接，本场不计战绩。' : game.coaching ? '退出会清除本次练习的进度，已学会的技术会保留。' : '退出将放弃这次对局的成绩。'}</p>${row(block('继续对局', 'resume', true), block('确认退出', game.coaching ? 'backCoach' : 'home'))}`,
-  result: () => game.duel ? Lan.result() : resultPage(),
+  result: () => (game.duel ? Lan.result() : resultPage()),
   shop: () => shopPage(),
   book: () => bookPage(),
 }
@@ -807,7 +812,7 @@ function readyBox(g) {
     hint = phoneLayout.matches ? '轻点地面跑位，球会等你' : '手动跑位，球会在回球点等你'
   } else if (g.practice) {
     title = g.drill < 0 ? '开始供球' : g.drill === 2 ? '基础开球' : '开始训练'
-    hint = g.drill < 0 ? '点击开始连续供球' : task(g)
+    hint = g.rallyDrill ? '连续拉球提速，削球减速' : g.drill < 0 ? '点击开始连续供球' : task(g)
   }
   const serve = btn(
     `${title} <kbd>${serveCourse ? keyLabel(g.d, key) : '空格'}</kbd>`,
@@ -877,18 +882,20 @@ function ui(g) {
         ? '回合　' + g.rally + ' 板'
         : levels[g.diff] + ' · ' + (g.sets[0] + g.sets[1] + 1) + ' 局'
   const title = g.duel
-    ? g.rally ? '双人 · ' + g.rally + ' 板' : '局域网 · 11 分制'
+    ? g.rally
+      ? '局域网 · ' + g.rally + ' 板'
+      : '局域网 · 11 分制'
     : g.coaching
-    ? '跟练 · ' + techniques[g.course].name
-    : g.tutorial
-      ? '新手教学 ' + Math.min(4, g.lesson + 1) + ' / 4'
-      : g.drill >= 0
-        ? task(g)
-        : practice
-          ? feeds[g.cfg.feed] + ' · 试拍'
-          : g.cfg.mode === 'tour' && !g.rally && !g.exp
-            ? '巡回赛 · ' + roundNames[g.cfg.round]
-            : status
+      ? '跟练 · ' + techniques[g.course].name
+      : g.tutorial
+        ? '新手教学 ' + Math.min(4, g.lesson + 1) + ' / 4'
+        : g.drill >= 0
+          ? task(g)
+          : practice
+            ? feeds[g.cfg.feed] + ' · 试拍'
+            : g.cfg.mode === 'tour' && !g.rally && !g.exp
+              ? '巡回赛 · ' + roundNames[g.cfg.round]
+              : status
   const cue = inPlay && g.guide
   const key = [
     g.phase,
@@ -936,9 +943,15 @@ function ui(g) {
     const coverage = defense
       ? `<span class="coverage"><span>${defense.space} · </span>回击 ${Math.round(defense.rate * 100)}%</span>`
       : ''
+    const ball = g.f?.ball
+    const drives = !point && !g.exp && !(g.final && critical >= 0) && ball?.drives
+    const pace =
+      drives >= 2
+        ? `<small class="drivePace${drives >= driveLimit ? ' peak' : ''}">对拉 ${drives} 板 <i></i> <b>${ball.speed}</b> km/h</small>`
+        : `<small>${title}</small>`
     hud.innerHTML = `<div class="hudtop${g.duel && g.cfg.seat ? ' blueNear' : ''}">
    <div class="side me"><b>${g.duel ? '我 · ' + g.color[0] : data.name}${!g.server && !practice && !guided ? ' <i class="serveDot"></i>' : ''}</b>${bar('体力', g.stamina, '#4dea9d')}${bar('重心', g.balance, '#6fcfff')}</div>
-   <div class="score">${g.coaching ? `<strong>${g.success} / ${courseGoal}</strong>` : practice ? `<strong>${g.success} / ${g.drill >= 0 ? 8 : g.trials}</strong>` : `<span>${g.sets[0]}</span><strong>${me}</strong><em>:</em><strong>${opp}</strong><span>${g.sets[1]}</span>`}<small>${title}</small></div>
+   <div class="score">${g.coaching ? `<strong>${g.success} / ${courseGoal}</strong>` : practice ? `<strong>${g.success} / ${g.drill >= 0 ? 8 : g.trials}</strong>` : `<span>${g.sets[0]}</span><strong>${me}</strong><em>:</em><strong>${opp}</strong><span>${g.sets[1]}</span>`}${pace}</div>
    <div class="side rival"><b>${coverage}${g.duel ? '球友 · ' + g.rivalColor[0] : practice ? '发球机' : r[0]}${g.server && !practice && !guided ? ' <i class="serveDot"></i>' : ''}</b>${guided ? '<small>' + (g.tutorial ? '入门教学' : '技术指导') + '</small>' : practice ? '<small>' + (g.drill >= 0 ? '第 ' + (g.trials + 1) + ' 球' : '自由练习') + '</small>' : bar('体力', g.aiStamina, '#4dea9d') + (g.duel ? bar('重心', g.rivalBalance, '#6fcfff') : bar('节奏', g.rhythm, '#ffcf38'))}</div>
    </div>
    <div class="gameTools">${round('pause', 'pause', '暂停')}${round('help', 'gamehelp', '操作指南')}</div>

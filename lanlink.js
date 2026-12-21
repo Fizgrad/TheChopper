@@ -2,7 +2,7 @@
 // Pages: PeerServer introduces the two browsers, then an ordered WebRTC data
 // channel carries the match. The optional local launcher uses only its own WS.
 const localCourt = !!document.querySelector('meta[name="thechopper-lan"][content="local"]')
-const duelVersion = 1
+const duelVersion = 2
 let peerLibrary
 function loadPeerLibrary() {
   if (window.Peer) return Promise.resolve()

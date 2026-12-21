@@ -480,13 +480,12 @@ function sceneEvent(g, type, arg) {
     }
     const delay = prepareStroke(g, front, swings[+front])
     if (b.chanceHit && g.d.motion) shake = g.time + 0.15
-    if (!g.practice || !front)
-      fx.push({ start: g.time, xy, big: b.chanceHit, hit: true, color: b.offensive ? '#ffb000' : '#caffff' })
+    if (!g.practice || !front) fx.push({ start: g.time, xy, big: b.chanceHit, hit: true, ...ballEffects(b) })
     racketSound(b, front, arg.from.x, delay)
   }
   if (type === 'bounce') {
     const confirmed = g.phase === 'out' && arg.z < 0
-    fx.push({ start: g.time, xy: surface(arg.x, arg.z), confirmed, color: confirmed ? '#7affc5' : '#fff' })
+    fx.push({ start: g.time, xy: surface(arg.x, arg.z), confirmed, ...ballEffects(g.f.ball) })
     playImpact('table', {
       level: (arg.z < 0 ? 0.66 : 0.8) + Math.min(0.17, g.f.ball.speed / 450),
       pitch: 0.892 + g.f.ball.speed / 460 + Math.abs(arg.x) * 0.055,
@@ -494,7 +493,7 @@ function sceneEvent(g, type, arg) {
     })
   }
   if (type === 'net') {
-    fx.push({ start: g.time, xy: ballProjector(g)(arg.x, arg.z, arg.y), hit: true, color: '#ff9863' })
+    fx.push({ start: g.time, xy: ballProjector(g)(arg.x, arg.z, arg.y), hit: true, ...ballEffects(g.f.ball) })
     playImpact('net', { pan: arg.x * 0.32 })
   }
   if (type === 'toss') playImpact('toss')
@@ -757,8 +756,149 @@ function ballProjector(g) {
     return [px, soften(py, bottom, 75)]
   }
 }
+// Speed determines the wake, rotation determines the orbit. Neither changes
+// the size of the ball, its shadow or the centre used by the contact guide.
+function ballEffects(b) {
+  const speed = 1 - (1 - clamp((b.speed - 12) / 208, 0, 1)) ** 2.65
+  const spin = 1 - (1 - clamp((Math.hypot(b.spin, b.side * 1.25) - 360) / 10000, 0, 1)) ** 1.68
+  const side = clamp(Math.abs(b.side) / 3600, 0, 1)
+  const color = b.chance ? '#ffb225' : b.spin > 800 ? '#ff552c' : b.spin < -800 ? '#44edff' : '#ffe568'
+  return { speed, spin, side, color }
+}
+// Draw a tapered ribbon following the actual sampled curve. Build the strip
+// in screen proportions, even on a narrow phone with a steep court projection.
+function drawWake(f, project, ratio, color, fx) {
+  const { speed: power, spin } = fx
+  const len = 7 + Math.round(power * 16 + spin * 8)
+  const span = Math.min(f.t, 0.042 + 0.262 * power + 0.042 * spin)
+  if (span <= 0) return
+  const points = []
+  for (let i = 0; i <= len; i++) {
+    const p = position(f, f.t - span * (1 - i / len))
+    const [x, y] = project(p.x, p.z, p.y)
+    points.push({ x, y, radius: ballRadius(p.z) })
+  }
+  const head = points[len],
+    tail = points[0]
+  if (Math.hypot(head.x - tail.x, head.y - tail.y) < 3) return
+  for (let i = 0; i <= len; i++) {
+    const a = points[Math.max(0, i - 1)],
+      b = points[Math.min(len, i + 1)]
+    const dx = b.x - a.x,
+      dy = (b.y - a.y) / ratio
+    const scale = points[i].radius / Math.max(0.001, Math.hypot(dx, dy))
+    points[i].nx = -dy * scale
+    points[i].ny = dx * scale * ratio
+  }
+  c.save()
+  const strip = (tint, width, alpha, offset = 0, end = len) => {
+    const paint = c.createLinearGradient(tail.x, tail.y, head.x, head.y)
+    paint.addColorStop(0, tint + '00')
+    paint.addColorStop(0.6, tint + 'a0')
+    paint.addColorStop(1, tint)
+    c.fillStyle = paint
+    c.globalAlpha = alpha
+    c.beginPath()
+    for (let j = 0; j <= 2 * end; j++) {
+      const i = j <= end ? j : 2 * end - j
+      const p = points[i],
+        t = i / end
+      const w = (j <= end ? 1 : -1) * width * t * (offset ? 4 * (1 - t) : 1)
+      const d = w + offset * (1.25 - t * 0.54)
+      c.lineTo(p.x + p.nx * d, p.y + p.ny * d)
+    }
+    c.closePath()
+    c.fill()
+  }
+  strip(color, 0.72 + 0.95 * power, 0.2 + 0.21 * power)
+  strip(color, 0.46 + 0.48 * power, 0.58 + 0.42 * power)
+  strip('#ffffff', 0.12 + 0.23 * power, 0.54 + 0.42 * power)
+  if (spin > 0.29) {
+    // A corkscrew remains visible on slow, very spinny balls. Its pitch and
+    // handedness follow the shot even when an unlocked trail colour is used.
+    const phase = -Math.sign(f.ball.spin || f.ball.side) * f.t * f.duration * (6 + spin * 11)
+    c.beginPath()
+    for (let i = 0; i <= len; i++) {
+      const p = points[i]
+      const t = i / len
+      const h = Math.sin(phase + t * (6 + spin * 6)) * (0.8 + 1.1 * spin) * (0.42 + t * 0.58)
+      c.lineTo(p.x + h * p.nx, p.y + h * p.ny)
+    }
+    c.globalAlpha = Math.min(0.96, (spin - 0.29) * 1.96)
+    c.strokeStyle = fx.color
+    c.lineWidth = 3.2 + spin * 3.4
+    c.stroke()
+    c.strokeStyle = '#fffde9'
+    c.lineWidth = 1 + spin
+    c.stroke()
+  }
+  if (power > 0.5) {
+    strip('#ffffff', 0.12, (power - 0.5) * 1.75, -1.26, len - 2)
+    strip(color, 0.18, (power - 0.5) * 1.95, 1.26, len - 4)
+  }
+  c.restore()
+}
+function spinOrbit(f, r, fx) {
+  const { spin, side, color } = fx
+  if (spin < 0.055) return
+  const time = f.t * f.duration
+  const signedSide = f.mirror ? -f.ball.side : f.ball.side
+  const turn = -Math.sign(f.ball.spin || signedSide)
+  const angle = time * (5 + 12 * spin)
+  const radius = r + 4 + 3 * spin
+  c.save()
+  c.lineCap = 'round'
+  c.rotate(turn * angle)
+  c.scale(1, turn)
+  // A dark rim separates the coloured arc from a sunlit court or white lines.
+  const sweep = 1.12 + spin * 2.65
+  c.globalAlpha = Math.min(1, spin * 3.2)
+  c.beginPath()
+  c.arc(0, 0, radius, -sweep, 0)
+  c.strokeStyle = '#102f54bd'
+  c.lineWidth = 4.6 + 3.5 * spin
+  c.stroke()
+  c.strokeStyle = color
+  c.lineWidth = 2.1 + 3.7 * spin
+  c.stroke()
+  c.beginPath()
+  c.moveTo(radius - 5.4, -2)
+  c.lineTo(radius + 5.4, -2)
+  c.lineTo(radius, 6 + 4 * spin)
+  c.closePath()
+  c.fillStyle = color
+  c.fill()
+  if (spin > 0.45) {
+    c.globalAlpha = (spin - 0.45) * 1.7
+    c.beginPath()
+    c.arc(0, 0, radius + 4, 0.6, 0.6 + 1.8 * spin)
+    c.strokeStyle = '#ffffff'
+    c.lineWidth = 1.6 + spin
+    c.stroke()
+  }
+  c.restore()
+  if (side < 0.23) return
+  // A lateral brush also gets a tilted orbit, distinct from top/back spin.
+  c.save()
+  const sign = Math.sign(signedSide)
+  c.rotate(sign * 0.38)
+  c.globalAlpha = Math.min(1, side * 1.3)
+  c.beginPath()
+  c.ellipse(0, 0, r + 12, r * 0.62, 0, sign * angle, sign * angle + 4.1)
+  c.strokeStyle = '#5e2aaf'
+  c.lineWidth = 3.8 + 2 * side
+  c.stroke()
+  c.strokeStyle = '#dda6ff'
+  c.lineWidth = 2 + 1.6 * side
+  c.stroke()
+  oval(Math.cos(angle) * (r + 12), sign * Math.sin(angle) * r * 0.62, 3.2, 3.2, '#ffffff')
+  c.restore()
+}
 function drawBall(g, f, toss) {
   const project = ballProjector(g)
+  const { sx, sy } = courtCamera(g.z ?? 1, g.d?.motion)
+  const fx = f && ballEffects(f.ball)
+  const motion = g.d?.motion || g.drill === 4
   let x,
     y,
     z,
@@ -773,50 +913,25 @@ function drawBall(g, f, toss) {
       y = hold.y + 4 * t * (1 - t) * 1.47
     }
   } else {
-    const b = f.ball,
-      t = f.t
-    col = b.chance ? '#ffac16' : b.spin > 800 ? '#ff6539' : b.spin < -800 ? '#5ffaff' : '#fff5a0'
-    if (f.dir < 0 && g.d.trail) col = ['', '#ff6afb', '#6bff9d'][g.d.trail]
-    ;({ x, y, z } = position(f, t))
+    col = fx.color
+    const trail = f.dir < 0 && g.d.trail ? ['', '#ff6afb', '#6bff9d'][g.d.trail] : col
+    ;({ x, y, z } = position(f, f.t))
     if (toss != null) y += 4 * toss * (1 - toss) * 0.46
-    if (!g.d.motion && g.drill !== 4) col = '#fff7ac'
-    const len = b.offensive ? 17 : 10
-    for (let i = len; i > 0; i--) {
-      const a = position(f, Math.max(0, t - i * 0.009)),
-        q = position(f, Math.max(0, t - (i - 1) * 0.009))
-      c.globalAlpha = (1 - i / len) * 0.8
-      line(project(a.x, a.z, a.y), project(q.x, q.z, q.y), col, 18 * (1 - i / len) + 1)
-    }
-    c.globalAlpha = 1
+    if (motion) drawWake(f, project, sx / sy, trail, fx)
   }
   const [u, v] = project(x, z, y),
     r = ballRadius(z)
   if (y >= 0) oval(...project(x, z, 0, true), r + 3, r * 0.48, '#03296266')
   c.save()
   c.translate(u, v)
-  const { sx, sy } = courtCamera(g.z ?? 1, g.d?.motion)
   c.scale(1, sx / sy)
   c.save()
   c.shadowColor = col
-  c.shadowBlur = 13
+  c.shadowBlur = fx && motion ? 7 + 10 * fx.speed + 11 * fx.spin : 5
   oval(0, 0, r + 1, r + 1, '#fff', ink, 2)
   c.restore()
   oval(0, 0, r, r, grad(-r, r, '#fff', '#fffcdf', col))
-  if (f) {
-    c.save()
-    c.rotate(-Math.sign(f.ball.spin) * g.time * 9)
-    if (Math.abs(f.ball.spin) > 800) {
-      c.beginPath()
-      c.arc(0, 0, r + 4, 0.15, 4.4)
-      c.strokeStyle = col
-      c.lineWidth = 3
-      c.stroke()
-      const s = Math.sign(f.ball.spin)
-      if (s > 0) path(`M${r - 1} 8L${r + 4} -1L${r + 10} 8Z`, col, null)
-      else path(`M${r - 1} 0L${r + 4} 9L${r + 10} 0Z`, col, null)
-    }
-    c.restore()
-  }
+  if (fx && motion) spinOrbit(f, r, fx)
   c.restore()
 }
 // The flat oval on the table marks a bounce. The upright reticle marks the
@@ -825,20 +940,38 @@ function guideLayout(g, s) {
   const { w, h, portrait } = viewport
   const { sx, sy, netY, spacing, half } = courtCamera(g.z, g.d.motion)
   const { x, y, z } = s.point
-  const [u, v] = ballProjector(g)(x, z, y)
+  const project = ballProjector(g)
+  const [u, v] = project(x, z, y)
   const cx = w / 2 + g.x * (spacing - half) + (u - 640) * sx
   const cy = netY + (v - 341) * sy
   const k = guideScale()
-  const radius = Math.max(18 * k, (ballRadius(z) + 12) * sx)
+  const radius = Math.max(19 * k, (ballRadius(z) + 15) * sx)
   const width = 198 * k
   const room = radius + width + 32 * k
   const playerX = w / 2 + g.x * spacing
   let side = g.f.land.x < 0 ? -1 : 1
   if ((side < 0 ? cx : w - cx) < room) side *= -1
-  const px = clamp(cx + side * (radius + width / 2 + 24 * k), width / 2 + 6, w - width / 2 - 6)
+  let px = clamp(cx + side * (radius + width / 2 + 24 * k), width / 2 + 6, w - width / 2 - 6)
   const clearance = Math.abs(px - playerX) - width / 2 - 60 * playerScale(g.z) * sx
   const offset = clamp(1 - clearance / (35 * k), 0, 1)
   const py = clamp(cy + (4 - 70 * offset) * k, h * 0.28, h * (portrait ? 0.72 : 0.88) - 30 * k)
+  // When a wide shot puts the cue on the inside, keep the readout clear of
+  // the *whole* approaching arc. Using the current ball alone would make the
+  // panel dodge back and forth as the ball moves.
+  if (side * (cx - w / 2) < 0) {
+    const origin = w / 2 + g.x * (spacing - half)
+    for (let i = 0; i <= 12; i++) {
+      const p = position(g.f, mix(g.f.bounce * 0.5, s.at, i / 12))
+      const [u, v] = project(p.x, p.z, p.y)
+      const bx = origin + (u - 640) * sx
+      const by = netY + (v - 341) * sy
+      const margin = (ballRadius(p.z) + 14) * sx
+      const clear = Math.abs(by - py + 10 * k) - 40 * k - margin
+      const shift = (width / 2 + margin - side * (px - bx)) * clamp(1 - clear / (32 * k), 0, 1)
+      if (shift > 0) px += side * shift
+    }
+    px = clamp(px, width / 2 + 6, w - width / 2 - 6)
+  }
   return { cx, cy, px, py, radius, side, k }
 }
 function guideText(g, s) {
@@ -862,6 +995,14 @@ function guideText(g, s) {
     return g.actionKeys.some((k) => shots[k]) ? '调整站位' : '请启用回球招式'
   }
   return g.f.ball.label
+}
+function spinHint(ball) {
+  const side = Math.abs(ball.side) >= 1400
+  if (ball.chance) return ['机会球', '#ffcd42']
+  if (side && Math.abs(ball.spin) < 800) return ['侧旋', '#d7baff']
+  if (Math.abs(ball.spin) < 800) return ['不转', '#fff3a8']
+  const prefix = side ? '侧' : Math.abs(ball.spin) >= 4200 ? '强' : ''
+  return ball.spin > 0 ? [prefix + '上旋', '#ff9069'] : [prefix + '下旋', '#65efff']
 }
 function drawGuide(g, s, layout) {
   const { cx, cy, px, py, radius, side, k } = layout
@@ -899,6 +1040,15 @@ function drawGuide(g, s, layout) {
   }
   c.restore()
   c.translate(dx, dy)
+  if (g.drill !== 4 && !g.tutorial && !g.coaching) {
+    const b = g.f.ball
+    const [name, tint] = spinHint(b)
+    rect(-89, -49, 178, 29, 11, '#0a2449f0')
+    label(name, -45, -37, 17, tint, null)
+    const note =
+      b.drives >= 2 && Math.abs(b.spin) >= 800 ? (b.spin > 0 ? '落台前冲' : '落台减速') : b.speed + ' km/h'
+    label(note, 36, -37, 16, '#ffffff', null)
+  }
   rect(-99, -26, 198, 55, 15, '#102b50f7', color, 2.7)
   label('回球点', -63, -6, 16, '#daebff', null)
   line([-30, -16], [-30, 4], '#8fb7db97', 2)
@@ -1007,6 +1157,8 @@ function renderGame(g, lead, replay) {
   const f = g.f
   if (!lead && f && g.phase === 'in' && f.t < f.bounce + 0.09)
     targetRing(f.land.x, f.land.z, 30, '#9cffff', g.time)
+  if (!lead && f && g.phase === 'out' && Math.abs(f.ball.drift) > 0.05 && f.t < f.bounce)
+    targetRing(f.land.x, f.land.z, 22, '#dfbdff', g.time)
   actor(g, false, lead && !lead.front && lead.pose)
   if (guide) drawGuide(g, guide, layout)
   fx = fx.filter((e) => g.time - e.start < 0.34)
@@ -1017,24 +1169,37 @@ function renderGame(g, lead, replay) {
     c.translate(...e.xy)
     c.globalAlpha = 1 - t
     if (!e.hit) c.scale(1, 0.4)
-    oval(0, 0, 10 + 42 * t, 10 + 42 * t, null, e.color, 5 - t * 4)
+    const power = g.d.motion ? e.speed * 0.62 + e.spin * 0.38 : 0
+    const wave = 10 + (32 + 46 * power) * t
+    const impactColor = e.confirmed ? '#7affc5' : e.color
+    oval(0, 0, wave, wave, null, impactColor, 4 + power * 3 - t * 3)
+    if (!e.hit && g.d.motion && e.spin > 0.36) {
+      const angle = t * 5
+      c.beginPath()
+      c.arc(0, 0, wave + 10 * e.spin, angle, angle + 4 * e.spin)
+      c.strokeStyle = e.color
+      c.lineWidth = 4 * e.spin
+      c.stroke()
+    }
     if (e.confirmed) {
       c.scale(1, 2.5)
       c.translate(e.xy[0] < 640 ? 32 : -32, 14)
       for (const [color, width] of [
         [ink, 9],
-        [e.color, 5],
+        [impactColor, 5],
       ]) {
         line([-10, -21], [-2, -13], color, width)
         line([-2, -13], [14, -31], color, width)
       }
     }
-    if (e.hit && g.d.motion)
-      for (let j = 0; j < 11; j++) {
-        c.rotate((2 * Math.PI) / 11)
-        const r = (e.big ? 120 : 68) * (t + 0.13) * (j % 3 ? 0.78 : 1)
+    if (e.hit && g.d.motion) {
+      const rays = 5 + Math.round(11 * power)
+      for (let j = 0; j < rays; j++) {
+        c.rotate((2 * Math.PI) / rays)
+        const r = (e.big ? 120 : 44 + power * 65) * (t + 0.13) * (j % 3 ? 0.78 : 1)
         line([r * 0.63, 0], [r, 0], e.color, 5 - t * 4)
       }
+    }
     c.restore()
   }
   if (g.phase === 'fault') {
@@ -1048,8 +1213,10 @@ function renderGame(g, lead, replay) {
       portrait ? 28 : 26,
       f.ball.offensive ? '#ffdf40' : 'white',
     )
-    if (!f.ball.serving)
-      label(f.ball.type + '  ' + f.ball.spin + ' RPM', 640, 414, portrait ? 20 : 17, '#dcffff')
+    if (!f.ball.serving) {
+      const response = f.ball.response ? f.ball.response + ' · ' : ''
+      label(response + f.ball.type + '  ' + f.ball.spin + ' RPM', 640, 414, portrait ? 20 : 17, '#dcffff')
+    }
   } else if (g.phase === 'toss') {
     label('高抛急长', 410, 382, 26, '#ffdc22')
   } else if (g.phase === 'ready' && g.drill === 2) {

@@ -275,8 +275,15 @@ async function check() {
     game.rand = () => 0.8
   })
   await press('Space')
-  await p.waitForFunction(() => game.phase === 'in' && game.f.t > game.inputAt - 0.12)
+  // This side-topspin loop now kicks just beyond a stationary player's reach.
+  await p.waitForFunction(() => game.phase === 'in')
+  assert(await read('game.f.ball.side > 0 && game.guide.move?.[0].includes("右")'))
+  await p.keyboard.down('d')
+  await p.waitForFunction(() => game.x >= 0.16)
+  await p.keyboard.up('d')
+  await p.waitForFunction(() => game.phase === 'in' && game.receive('l').ready)
   assert.equal(await read('game.zone'), 0)
+  assert(await read('game.receive("l").ready'))
   await press('l')
   await p.waitForFunction(() => game.phase === 'out' || game.phase === 'point', {}, { timeout: 4000 })
   assert.equal(await read('game.stats.returns'), 1)

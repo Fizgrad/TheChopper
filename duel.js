@@ -72,8 +72,7 @@ function duelFlight(ball, from, x, mine) {
     ball,
     dir: -1,
     t: 0,
-    duration: clamp(1.69 - 0.009 * ball.speed + (ball.arc > 0.8 ? 0.22 : 0), 0.74, 2.2),
-    bounce: short ? 0.56 : 0.62,
+    ...flightClock(ball, 0),
     firstBounce: ball.serving ? Math.max(0.28, (from.z - 0.82) / (from.z - land.z)) : 0,
   }
   return mine
@@ -105,7 +104,7 @@ class DuelMatch extends Match {
     return duelTints[1 - this.cfg.seat]
   }
   get rivalContactTime() {
-    return this.f.ball.depth < 0.44 ? 0.79 : 0.75 + 0.125 * (this.remote?.z ?? this.botZ)
+    return contactTime(this.f, this.remote?.z ?? this.botZ)
   }
 
   reset() {
@@ -198,6 +197,7 @@ class DuelMatch extends Match {
     b.chance = !!(!b.serving && (b.key === 'o' || b.weak || (b.quality < 0.76 && !b.offensive)))
     if (b.chance) b.arc = Math.max(0.72, b.arc)
     b.chanceHit = !!b.chanceHit
+    accelerate(b, this.f?.ball)
     this.stats.rpm = Math.min(this.stats.rpm, 10000)
     const from = this.f ? position(this.f, this.f.t) : servePoint(this)
     // Send the actual time of contact, not a frame number or remote clock.
@@ -273,6 +273,9 @@ class DuelMatch extends Match {
     const from = serving
       ? opposite(servePoint(this, true))
       : opposite(position(this.f, msg.at, msg.intercept))
+    // The transmitted speed already includes pace. Derive the count locally
+    // from the same validated strokes, without trusting a remote multiplier.
+    b.drives = driveCount(b, this.f?.ball)
     this.track(duelFlight(b, from, msg.target, false))
     return true
   }

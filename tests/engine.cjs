@@ -843,7 +843,12 @@ test('身后球提示退台，接一板后才能重新选择新的回球纵深',
   while (g.phase === 'out') g.run(0.01)
   assert.equal(g.phase, 'in')
   g.z = 0
-  assert.equal(g.inputAt, 0.75)
+  // The new ball has its own rebound clock. A near-table contact is still
+  // 13/38 of the way along the rebound even when spin changes its duration.
+  assert.equal(g.f.intercept, undefined)
+  assert(Math.abs((g.inputAt - g.f.bounce) / (1 - g.f.bounce) - 13 / 38) < 1e-8)
+  g.z = 2
+  assert.equal(g.inputAt, 1)
 })
 test('轮换第十三次回击必须实际落台才计分', () => {
   for (const hitter of [0, 1]) {

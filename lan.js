@@ -9,20 +9,20 @@ const Lan = (() => {
   let disconnected = ''
   const errors = {
     full: '这组配对码已有两人对打，换一个试试。',
-    timeout: '暂时没等到球友，请核对双方的配对码。',
+    timeout: '暂时没等到球友，请确认两台设备在同一局域网，配对码也相同。',
     version: '两台设备的游戏版本不同，请都刷新后重试。',
     unsupported: '这个浏览器无法直连。请用新版浏览器打开 HTTPS 试玩页，或使用本地球馆。',
-    unreachable: '两台设备未能直连。请连接同一 Wi-Fi，避开访客网络，或使用本地球馆。',
+    unreachable: '两台设备未能直连。请确认在同一局域网内，并避开访客 Wi-Fi。',
     network: localCourt
       ? '未连上本地球馆，请确认电脑仍在运行局域网服务。'
-      : '配对服务暂时连不上，请检查网络或使用本地球馆。',
+      : '暂时无法配对，请检查网络后重试。',
     left: '球友已离开房间。',
     lost: '与球友的连接中断，请重新配对。',
   }
   const statuses = {
-    idle: '两台设备输入相同的 6 位数字，自动开局',
+    idle: '双方输入相同的 6 位数字，自动开局',
     joining: '正在连接球馆…',
-    waiting: '等待球友输入上方配对码…',
+    waiting: '等待球友在同一局域网输入配对码…',
     linking: '找到球友，正在连接…',
   }
   function panel() {
@@ -30,9 +30,9 @@ const Lan = (() => {
         <canvas width="340" height="228"></canvas><span>VS</span><canvas width="340" height="228"></canvas>
       </div>
       <div class="duelBody">
-        <div class="duelTitle"><b>配对码</b><small>${icon('wifi')} ${localCourt ? '本地球馆' : '同一 Wi-Fi'}</small></div>
+        <div class="duelTitle"><b>配对码</b><small id="lanNetwork">${icon('wifi')} 两台设备需在同一局域网</small></div>
         <label class="duelDigits">
-        <input id="lanCode" type="text" inputmode="numeric" pattern="[0-9]{6}" autocomplete="off" autocapitalize="off" enterkeyhint="go" spellcheck="false" aria-label="6 位配对码" aria-describedby="pairStatus" />
+        <input id="lanCode" type="text" inputmode="numeric" pattern="[0-9]{6}" autocomplete="off" autocapitalize="off" enterkeyhint="go" spellcheck="false" aria-label="6 位配对码" aria-describedby="lanNetwork pairStatus" />
         ${'<span aria-hidden="true"></span>'.repeat(6)}
         </label>
         <div id="pairStatus" role="status"></div>
@@ -42,12 +42,10 @@ const Lan = (() => {
           ${block('取消配对', 'lanCancel')}
         </div>
         <small class="duelRules">单局 11 分　·　自带球拍和招式　·　不计世界积分</small>
-        <details class="duelInfo"><summary>${localCourt ? '怎样邀请球友？' : '联网配对 · 局域网直连　如何离线玩？'}</summary>
-        ${
-          localCourt
-            ? '<p>两台设备连上同一网络，用浏览器打开电脑终端显示的同一局域网地址。游戏由这台电脑转发对战数据，无需外网。</p>'
-            : '<p>用同一 Wi-Fi 打开游戏。配对时需要联网，PeerJS 协助建立连接，开局后两台设备直接交换击球和跑位。请只把配对码告诉球友。</p><p>不上网也能玩。提前下载 GitHub 项目并在电脑上运行 <code>npm ci</code> 安装依赖。之后运行 <code>npm run lan</code>，两台设备打开终端显示的同一个局域网地址。</p>'
-        }
+        <details class="duelInfo"><summary>局域网对战说明</summary>
+        <p>两台设备需在同一局域网。可以连接同一个 Wi-Fi，也可以用网线接到同一路由器。请避开访客 Wi-Fi。</p>
+        ${localCourt ? '<p>两人都要打开本地球馆显示的同一个局域网地址。</p>' : ''}
+        <p>一人点「随机生成配对码」，另一人照着输入。也可以约好任意 6 位数字。每个房间限两人。</p>
         <p>先进入的球友执红先发球，每两分换发。10 平后每分换发，领先两分获胜。再来一局交换先发。</p></details>
       </div>`
   }
@@ -213,7 +211,7 @@ const Lan = (() => {
     const g = game
     const state =
       disconnected ||
-      (myAgain ? '等待球友接受再战…' : theirAgain ? '球友想再来一局！' : '好友对战 · 不计入生涯和世界积分')
+      (myAgain ? '等待球友接受再战…' : theirAgain ? '球友想再来一局！' : '局域网对战 · 不计入生涯和世界积分')
     return (
       `${!g.winner ? confetti() : ''}<div class="result">${icon(g.winner ? 'bat' : 'cup')}<h3>${g.winner ? '惜败' : '比赛胜利'}</h3>
        <strong><span class="setScore">${g.history[0]}</span></strong>

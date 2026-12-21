@@ -27,6 +27,96 @@ const distance = (a, b) => Math.abs(a - b)
 function makeShot(label, speed, spin, side, arc, wobble, depth, extra = {}) {
   return { label, speed, spin, side, arc, wobble, depth, ...extra }
 }
+// Only consecutive attacking strokes carry pace. Calculate it from each new
+// swing, never by multiplying a speed which already contains the last bonus.
+const driveLimit = 8
+function driveCount(ball, previous) {
+  if (ball.serving || ball.fault || ball.chance) return 0
+  const attacking = ball.key
+    ? attackKeys.includes(ball.key)
+    : ['drive', 'punch', 'flick', 'smash'].includes(ball.stroke)
+  return attacking ? (previous?.drives || 0) + 1 : 0
+}
+function driveFactor(count = 0) {
+  return 1 + 0.06 * clamp(count - 1, 0, driveLimit - 1)
+}
+function accelerate(ball, previous) {
+  ball.drives = driveCount(ball, previous)
+  if (ball.drives < 2) return
+  const driven = ball.speed * driveFactor(ball.drives)
+  // Carry some of the incoming pace through a counter. A weak swing or a
+  // soft rubber still sets its own ceiling, even against a much faster bat.
+  const carry = Math.min(previous.speed + (ball.drives <= driveLimit ? 2 : 0), driven * 1.15)
+  ball.speed = Math.min(220, Math.round(Math.max(driven, carry)))
+}
+// dir = 0 is the shared clock of a two-player rally. Preserve time to the
+// marked bounce: only the rebound kicks forward or checks up with spin.
+function flightClock(ball, dir, diff = 0) {
+  const bounce = ball.depth < 0.44 ? 0.56 : 0.62
+  if (ball.fault) return { duration: ball.fault === 'net' ? 0.64 : 0.9, bounce }
+  const pace = driveFactor(ball.drives)
+  const speed = ball.speed / pace
+  const base =
+    dir === 0 ? 1.69 - 0.009 * speed : dir > 0 ? 1.84 - 0.009 * speed - 0.123 * diff : 1.18 - 0.006 * speed
+  // Repeating a defensive stroke can trigger an AI rush. Never stack that
+  // sudden speed-up on top of an already accelerating exchange.
+  const rush = ball.rush && ball.drives < 2 ? 0.64 : 1
+  const normal = clamp((base + (ball.arc > 0.8 ? 0.22 : 0)) * rush, dir === 0 ? 0.74 : 0.46, 2.2)
+  const duration = Math.max(dir === 0 ? 0.54 : 0.43, normal / pace)
+  const spin = clamp(ball.spin / 5500, -1, 1)
+  const rebound = 1 - (spin > 0 ? 0.17 : 0.23) * spin
+  const scale = bounce + (1 - bounce) * rebound
+  return { duration: duration * scale, bounce: bounce / scale }
+}
+// Approach the same point on the rebound whatever its new duration. The
+// receiver, remote camera, timing meter and reach test share this clock.
+function contactTime(f, z) {
+  const short = f?.ball.depth < 0.44
+  const bounce = short ? 0.56 : 0.62
+  const at = short ? 0.79 : 0.75 + 0.125 * z
+  return at + (((f?.bounce ?? bounce) - bounce) * (1 - at)) / (1 - bounce)
+}
+// Resolve incoming rotation at the racket, in the hitter's screen coordinates.
+// Good contact absorbs the kick. Pips are less sensitive to the incoming spin.
+function spinContact(ball, incoming, quality, grip) {
+  if (!incoming || ball.serving || ball.fault) return ball
+  const top = clamp((incoming.spin - 450) / 5050, 0, 1)
+  const cut = clamp((-incoming.spin - 450) / 5050, 0, 1)
+  const loose = clamp((1.04 - quality) / 0.42, 0, 1)
+  const attack = ball.offensive || ['drive', 'flick', 'punch', 'smash'].includes(ball.stroke)
+  const lift = ball.key === 'p' || ball.stroke === 'loop'
+  const chop = ['j', 'c', 'h'].includes(ball.key) || ['chop', 'side'].includes(ball.stroke)
+  const lob = ball.key === 'o' || ball.lob
+  const factor = grip * (0.68 + 0.32 * loose)
+  if (attack || lift) {
+    // Drive through topspin. Pulling a heavy cut up costs forward speed;
+    // brushing a clean loop converts some of it into a higher, spinnier ball.
+    const brush = lift || ['l', 'v'].includes(ball.key) || ball.stroke === 'drive'
+    ball.speed *= 1 + 0.1 * top * grip - cut * factor * (brush ? 0.23 : 0.32)
+    ball.arc += (-0.012 + 0.16 * loose) * grip * top + (brush ? 0.14 : -0.07) * cut * grip
+    ball.depth += factor * (0.078 * top - (brush ? 0.125 : 0.17) * cut)
+    if (brush && ball.spin > 0) ball.spin += 920 * cut * grip * (1 - loose)
+  } else if (!lob) {
+    ball.speed *= 1 + 0.07 * top - cut * factor * 0.18
+    ball.depth += factor * (0.06 * top - 0.15 * cut)
+    ball.arc += top * ((chop ? -0.066 : 0.05) + loose * 0.18) * grip - cut * factor * 0.06
+  }
+  // A sidespin serve pulls the return off the intended line. A firm, centred
+  // contact limits the drift. Deliberate sideswipes keep their own spin.
+  const side = Math.sign(incoming.side || 0) * clamp((Math.abs(incoming.side || 0) - 350) / 2850, 0, 1)
+  ball.drift = -side * grip * (0.13 + loose * 0.12) * (ball.side ? 0.55 : 1)
+  if (!ball.side) ball.side = Math.round(ball.drift * 5400)
+  if (Math.abs(ball.drift) > 0.05) ball.response = ball.drift < 0 ? '侧旋偏左' : '侧旋偏右'
+  else if (chop && top > 0.4 && ball.type === '长胶') ball.response = '长胶借转'
+  else if (attack && top > 0.4) ball.response = '借力反击'
+  else if ((attack || lift) && cut > 0.32)
+    ball.response = ['i', 'm'].includes(ball.key) ? '挑起下旋' : '拉起下旋'
+  ball.speed = Math.round(ball.speed)
+  ball.spin = Math.round(ball.spin)
+  ball.arc = clamp(ball.arc, 0.16, 2)
+  ball.depth = clamp(ball.depth, 0.16, 0.97)
+  return ball
+}
 function rubber(kit, flip, back) {
   const face = flip !== back ? 2 : 1
   const [name, , , control, power, type] = gear[kit[face]]
@@ -159,7 +249,7 @@ function strike({ key, zone, back, kit, flip, incoming, skill, quality, aim, ser
   speed *= offensive ? board * power * sponge : 0.77 + 0.23 * board * power * sponge
   spin *= quality * (0.88 + thick * 0.086)
   depth = clamp(depth + (board - 1) * 0.14 + (thick - 1) * 0.032, 0.16, 0.97)
-  return makeShot(label, Math.round(speed * quality), Math.round(spin), side, arc, wobble, depth, {
+  const ball = makeShot(label, Math.round(speed * quality), Math.round(spin), side, arc, wobble, depth, {
     key,
     back,
     type,
@@ -168,6 +258,7 @@ function strike({ key, zone, back, kit, flip, incoming, skill, quality, aim, ser
     serving,
     quality,
   })
+  return spinContact(ball, incoming, quality, inverted ? 1 : long ? 0.26 : raw ? 0.56 : 0.42)
 }
 const feedspec = {
   爆冲: [68, 5100, 0, 0.39, 0.05, 0.87],
@@ -182,6 +273,8 @@ const feedspec = {
   劈长: [45, -3400, 940, 0.49, 0.12, 0.88],
   侧上: [39, 2150, 2440, 0.46, 0.08, 0.6],
   侧下: [34, -3000, -1650, 0.43, 0.07, 0.32],
+  侧旋: [41, 260, 3340, 0.45, 0.06, 0.81],
+  对拉: [65, 4170, 0, 0.4, 0.04, 0.86],
 }
 function aiFeed(name) {
   return makeShot(name, ...feedspec[name], { chance: name === '机会球', body: name === '追身' })
@@ -575,8 +668,7 @@ function position(f, t, intercept = f.intercept) {
     }
   }
   // Ease through the contact plane so late input stays close to the racket.
-  if (intercept != null && t > intercept)
-    t = intercept + 0.072 * (1 - Math.exp(-(t - intercept) / 0.072))
+  if (intercept != null && t > intercept) t = intercept + 0.072 * (1 - Math.exp(-(t - intercept) / 0.072))
   // Slow the last part of the rebound near the player, without discontinuities on a late return.
   if ((dir === 1 || f.duel) && t > 0.9) t = 0.9 + 0.18 * (1 - Math.exp(-5.56 * (t - 0.9)))
   const first = f.firstBounce ?? 0.28
@@ -607,8 +699,8 @@ function position(f, t, intercept = f.intercept) {
   if (ball.serving) return { x: serveX(f, z), y, z }
   const x =
     q <= 1
-      ? mix(from.x, land.x, q) + (Math.sin(q * Math.PI) * ball.side) / 21000
-      : mix(land.x, to.x, u) + (ball.side / 20000) * u * u
+      ? mix(from.x, land.x, q) + (ball.side / 6800) * q * (q - 1)
+      : mix(land.x, to.x, u) + (ball.side / 11300) * u * (0.65 + 0.35 * u)
   // Wobble dies away at table contact, exactly at the marked landing point.
   const drift = Math.sin(Math.PI * (q <= 1 ? q : u))
   return { x: x + ball.wobble * 0.032 * Math.sin(t * 19) * drift, y, z }
@@ -628,6 +720,7 @@ class Match {
     this.course = this.coaching ? cfg.course : null
     this.lesson = 0
     this.practice = ['lab', 'train'].includes(cfg.mode)
+    this.rallyDrill = cfg.mode === 'lab' && feeds[cfg.feed] === '对拉'
     this.drill = cfg.mode === 'train' ? cfg.drill : -1
     this.sets = cfg.challenge === 1 ? [0, 2] : [0, 0]
     this.points = cfg.challenge === 0 ? [9, 9] : cfg.challenge === 2 ? [10, 10] : [0, 0]
@@ -713,7 +806,7 @@ class Match {
     return this.course === 'f' && this.twiddled ? 'j' : this.course
   }
   get inputAt() {
-    return this.f?.intercept ?? (this.f?.ball.depth < 0.44 ? 0.79 : 0.75 + 0.125 * this.z)
+    return this.f?.intercept ?? contactTime(this.f, this.z)
   }
   get contact() {
     return position(this.f, Math.max(this.f.t, this.inputAt))
@@ -1126,6 +1219,8 @@ class Match {
     feet.forward = mix(feet.forward, clamp(forward / (dt * 3), -1, 1), t)
   }
   launch(dir, ball, x) {
+    if (this.rallyDrill || (!this.practice && !this.coaching && !this.tutorial))
+      accelerate(ball, this.f?.ball)
     if (dir > 0) {
       ball.back = this.f?.botBack ?? false
       ball.overhead = this.f?.ball.key === 'o' && ball.speed > 50
@@ -1140,22 +1235,14 @@ class Match {
       : runout
         ? { x: clamp(land.x + 0.43 * (land.x - from.x), -1.48, 1.48), z: 2.32 }
         : { x: land.x * 1.11, z: dir * (short ? (dir === 1 ? 1.36 : 0.92) : 1.68) }
-    const duration =
-      (dir > 0 ? 1.84 - 0.009 * ball.speed - 0.123 * this.diff : 1.18 - 0.006 * ball.speed) +
-      (ball.arc > 0.8 ? 0.22 : 0)
     const flight = {
       from,
       to,
       ball,
       dir,
       t: 0,
-      duration: ball.fault
-        ? ball.fault === 'net'
-          ? 0.64
-          : 0.9
-        : clamp(duration * (ball.rush ? 0.64 : 1), 0.46, 2.2),
       land,
-      bounce: short ? 0.56 : 0.62,
+      ...flightClock(ball, dir, this.diff),
       firstBounce: ball.serving ? Math.max(0.28, (Math.abs(from.z) - 0.82) / Math.abs(from.z - land.z)) : 0,
     }
     if (dir < 0) {
@@ -1191,7 +1278,7 @@ class Match {
       back,
       kit,
       flip: this.flip,
-      incoming: inc,
+      incoming: this.f?.mirror ? { ...inc, side: -inc.side } : inc,
       skill: this.d.skills,
       quality,
       aim,
@@ -1239,7 +1326,7 @@ class Match {
       this.rhythm = 50
       this.stunned = false
     }
-    this.launch(-1, b, x)
+    this.launch(-1, b, clamp(x + (b.drift || 0), -0.95, 0.95))
   }
   checkExp(hitter) {
     if (this.exp && hitter !== this.server && ++this.receives >= 13) {
@@ -1267,6 +1354,12 @@ class Match {
       return
     }
     if (this.practice) {
+      if (this.rallyDrill) {
+        this.trials++
+        this.success++
+        this.computer()
+        return
+      }
       const zone = this.trials % 2 ? 2 : 0
       const readSpin = this.lastFeed === '平击' ? 'k' : 'j'
       const unmet = [
@@ -1423,6 +1516,8 @@ class Match {
     }
     if (live && this.f?.plan) {
       const { ball, target } = this.f.plan
+      const quality = 0.78 + 0.04 * this.diff + 0.001 * this.aiStamina
+      spinContact(ball, this.f.ball, quality, this.ai === 2 || this.ai === 5 ? 0.45 : 0.84)
       this.stunned = false
       if (punish) {
         ball.punish = true
@@ -1433,7 +1528,7 @@ class Match {
       }
       if (!this.feedback || punish) this.feedback = ball.label
       this.feedbackEnd = this.time + 0.85
-      this.launch(1, ball, target)
+      this.launch(1, ball, target + ball.drift)
       return
     }
     // Keep drills, lessons and the machine independent of match tactics.
@@ -1452,6 +1547,15 @@ class Match {
     if (this.coaching) x = techniques[this.course].x + [0, 0.04, -0.05][this.success]
     if (this.drill === 3) x = this.trials % 2 ? 0.94 : -0.94
     if (this.cfg.mode === 'lab' && !b.body) x = [-0.68, 0.68, 0][this.trials % 3]
+    if (this.rallyDrill) {
+      // Repeat to the forehand lane so the player can feel the acceleration
+      // without chasing random placements. A cut breaks the attack sequence.
+      b.stroke = 'drive'
+      x = 0.16
+    } else if (type === '侧旋') {
+      x = 0
+      if (this.trials % 2) b.side *= -1
+    }
     this.lastFeed = type
     this.launch(1, b, x)
   }

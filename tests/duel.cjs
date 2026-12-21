@@ -166,6 +166,52 @@ function mirrors(a, b) {
   assert.equal(b.phase, 'in')
   console.log('✓ 两台设备换分动画错开时，保留球友提前跑位和倒板后的最新状态')
 }
+{
+  // No speed multiplier or untrusted counter is sent over the wire. Both
+  // endpoints must derive the same count from the accepted stroke sequence.
+  const { players, until } = setup(6)
+  const [a, b] = players
+  a.input(' ')
+  until(() => b.phase === 'in')
+  let last = 0
+  for (let i = 1; i <= 12; i++) {
+    const player = players[i % 2],
+      other = players[1 - (i % 2)]
+    const key = i === 10 ? 'j' : 'l'
+    player.pointer = { x: player.contactX + (key === 'j' ? 0.2 : -0.2), z: 1 }
+    until(() => player.receive(key).ready && player.f.t >= player.inputAt - 0.02)
+    player.input(key)
+    until(() => other.phase === 'in')
+    const f = player.f
+    mirrors(player, other)
+    assert.equal(f.ball.drives, i < 10 ? i : i - 10)
+    assert.equal(f.ball.drives, other.f.ball.drives)
+    assert.equal(f.ball.speed, other.f.ball.speed)
+    assert.equal(f.bounce, other.f.bounce)
+    if (i <= 8) assert(f.ball.speed > last)
+    if (i === 10) assert(f.ball.speed < last * 0.55)
+    last = f.ball.speed
+  }
+  console.log('✓ 双人对拉十二板，逐板核对提速、反手削球降速、重新起板和两端回弹')
+}
+{
+  const {
+    players: [a, b],
+    until,
+  } = setup(4)
+  a.input('e')
+  a.input('1')
+  until(() => b.phase === 'in')
+  b.pointer = { x: b.contactX - 0.18, z: 0 }
+  b.input('e')
+  until(() => b.receive('l').ready)
+  b.input('l')
+  until(() => a.phase === 'in')
+  assert(b.f.land.x < 0.78 && b.f.land.x > 0.5)
+  assert.equal(a.f.land.x, -b.f.land.x)
+  mirrors(a, b)
+  console.log('✓ 侧下旋在接球者视角产生侧偏，两端的回球落点保持镜像')
+}
 for (const lag of [0, 3, 12]) {
   const { players, until, done, tick, flight } = setup(lag)
   const [a, b] = players

@@ -621,6 +621,14 @@ small {
   background: #176bd2;
   box-shadow: 0 0.12rem 0 #093775;
 }
+.body[data-page='lab'] .seg {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+.body[data-page='lab'] .seg button {
+  padding-inline: 0;
+  font-size: clamp(0.7rem, 3.45vw, 0.92rem);
+}
 .split > * {
   flex: 1;
   min-width: 0;
@@ -1017,6 +1025,45 @@ kbd {
   border-radius: 1.8em;
   padding: 0.16em 0.96em;
   white-space: nowrap;
+}
+.score .drivePace {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  padding: 0.14em 0.62em;
+  border: 0.11em solid #ffde76;
+  background: linear-gradient(105deg, #10294a 35%, #854323);
+  box-shadow: 0 0.12em 0 #081e40;
+  font-variant-numeric: tabular-nums;
+}
+.drivePace.peak {
+  background: linear-gradient(105deg, #561739, #ce3914);
+}
+.drivePace b {
+  color: #ffe358;
+  font: 1.14em Title;
+}
+.drivePace i {
+  width: 0.95em;
+  height: 0.78em;
+  margin: 0 0.1em;
+  background: #ffe358;
+  clip-path: polygon(
+    0 0,
+    28% 0,
+    54% 50%,
+    28% 100%,
+    0 100%,
+    26% 50%,
+    0 0,
+    46% 0,
+    74% 0,
+    100% 50%,
+    74% 100%,
+    46% 100%,
+    72% 50%,
+    46% 0
+  );
 }
 .meter {
   display: flex;

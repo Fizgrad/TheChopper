@@ -629,6 +629,14 @@ small {
   background: #176bd2;
   box-shadow: 0 0.12rem 0 #093775;
 }
+.body[data-page='lab'] .seg {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+.body[data-page='lab'] .seg button {
+  padding-inline: 0;
+  font-size: clamp(0.7rem, 3.45vw, 0.92rem);
+}
 .split > * {
   flex: 1;
   min-width: 0;
@@ -1025,6 +1033,45 @@ kbd {
   border-radius: 1.8em;
   padding: 0.16em 0.96em;
   white-space: nowrap;
+}
+.score .drivePace {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  padding: 0.14em 0.62em;
+  border: 0.11em solid #ffde76;
+  background: linear-gradient(105deg, #10294a 35%, #854323);
+  box-shadow: 0 0.12em 0 #081e40;
+  font-variant-numeric: tabular-nums;
+}
+.drivePace.peak {
+  background: linear-gradient(105deg, #561739, #ce3914);
+}
+.drivePace b {
+  color: #ffe358;
+  font: 1.14em Title;
+}
+.drivePace i {
+  width: 0.95em;
+  height: 0.78em;
+  margin: 0 0.1em;
+  background: #ffe358;
+  clip-path: polygon(
+    0 0,
+    28% 0,
+    54% 50%,
+    28% 100%,
+    0 100%,
+    26% 50%,
+    0 0,
+    46% 0,
+    74% 0,
+    100% 50%,
+    74% 100%,
+    46% 100%,
+    72% 50%,
+    46% 0
+  );
 }
 .meter {
   display: flex;
@@ -4127,7 +4174,7 @@ const sets = [
   ['近台闪电', 2, 8, 9, '闪电突击手'],
   ['双月幻影', 3, 4, 10, '旋转魔术师'],
 ]
-const feeds = ['爆冲', '高吊', '短球', '平击', '追身']
+const feeds = ['爆冲', '高吊', '短球', '平击', '追身', '削球', '侧旋', '对拉']
 const drills = [
   ['多球步法', '交替冲台接短球、退台接长球'],
   ['爆挑靶心', '近台爆挑，瞄准金色靶区'],
@@ -4322,6 +4369,96 @@ const distance = (a, b) => Math.abs(a - b)
 function makeShot(label, speed, spin, side, arc, wobble, depth, extra = {}) {
   return { label, speed, spin, side, arc, wobble, depth, ...extra }
 }
+// Only consecutive attacking strokes carry pace. Calculate it from each new
+// swing, never by multiplying a speed which already contains the last bonus.
+const driveLimit = 8
+function driveCount(ball, previous) {
+  if (ball.serving || ball.fault || ball.chance) return 0
+  const attacking = ball.key
+    ? attackKeys.includes(ball.key)
+    : ['drive', 'punch', 'flick', 'smash'].includes(ball.stroke)
+  return attacking ? (previous?.drives || 0) + 1 : 0
+}
+function driveFactor(count = 0) {
+  return 1 + 0.06 * clamp(count - 1, 0, driveLimit - 1)
+}
+function accelerate(ball, previous) {
+  ball.drives = driveCount(ball, previous)
+  if (ball.drives < 2) return
+  const driven = ball.speed * driveFactor(ball.drives)
+  // Carry some of the incoming pace through a counter. A weak swing or a
+  // soft rubber still sets its own ceiling, even against a much faster bat.
+  const carry = Math.min(previous.speed + (ball.drives <= driveLimit ? 2 : 0), driven * 1.15)
+  ball.speed = Math.min(220, Math.round(Math.max(driven, carry)))
+}
+// dir = 0 is the shared clock of a two-player rally. Preserve time to the
+// marked bounce: only the rebound kicks forward or checks up with spin.
+function flightClock(ball, dir, diff = 0) {
+  const bounce = ball.depth < 0.44 ? 0.56 : 0.62
+  if (ball.fault) return { duration: ball.fault === 'net' ? 0.64 : 0.9, bounce }
+  const pace = driveFactor(ball.drives)
+  const speed = ball.speed / pace
+  const base =
+    dir === 0 ? 1.69 - 0.009 * speed : dir > 0 ? 1.84 - 0.009 * speed - 0.123 * diff : 1.18 - 0.006 * speed
+  // Repeating a defensive stroke can trigger an AI rush. Never stack that
+  // sudden speed-up on top of an already accelerating exchange.
+  const rush = ball.rush && ball.drives < 2 ? 0.64 : 1
+  const normal = clamp((base + (ball.arc > 0.8 ? 0.22 : 0)) * rush, dir === 0 ? 0.74 : 0.46, 2.2)
+  const duration = Math.max(dir === 0 ? 0.54 : 0.43, normal / pace)
+  const spin = clamp(ball.spin / 5500, -1, 1)
+  const rebound = 1 - (spin > 0 ? 0.17 : 0.23) * spin
+  const scale = bounce + (1 - bounce) * rebound
+  return { duration: duration * scale, bounce: bounce / scale }
+}
+// Approach the same point on the rebound whatever its new duration. The
+// receiver, remote camera, timing meter and reach test share this clock.
+function contactTime(f, z) {
+  const short = f?.ball.depth < 0.44
+  const bounce = short ? 0.56 : 0.62
+  const at = short ? 0.79 : 0.75 + 0.125 * z
+  return at + (((f?.bounce ?? bounce) - bounce) * (1 - at)) / (1 - bounce)
+}
+// Resolve incoming rotation at the racket, in the hitter's screen coordinates.
+// Good contact absorbs the kick. Pips are less sensitive to the incoming spin.
+function spinContact(ball, incoming, quality, grip) {
+  if (!incoming || ball.serving || ball.fault) return ball
+  const top = clamp((incoming.spin - 450) / 5050, 0, 1)
+  const cut = clamp((-incoming.spin - 450) / 5050, 0, 1)
+  const loose = clamp((1.04 - quality) / 0.42, 0, 1)
+  const attack = ball.offensive || ['drive', 'flick', 'punch', 'smash'].includes(ball.stroke)
+  const lift = ball.key === 'p' || ball.stroke === 'loop'
+  const chop = ['j', 'c', 'h'].includes(ball.key) || ['chop', 'side'].includes(ball.stroke)
+  const lob = ball.key === 'o' || ball.lob
+  const factor = grip * (0.68 + 0.32 * loose)
+  if (attack || lift) {
+    // Drive through topspin. Pulling a heavy cut up costs forward speed;
+    // brushing a clean loop converts some of it into a higher, spinnier ball.
+    const brush = lift || ['l', 'v'].includes(ball.key) || ball.stroke === 'drive'
+    ball.speed *= 1 + 0.1 * top * grip - cut * factor * (brush ? 0.23 : 0.32)
+    ball.arc += (-0.012 + 0.16 * loose) * grip * top + (brush ? 0.14 : -0.07) * cut * grip
+    ball.depth += factor * (0.078 * top - (brush ? 0.125 : 0.17) * cut)
+    if (brush && ball.spin > 0) ball.spin += 920 * cut * grip * (1 - loose)
+  } else if (!lob) {
+    ball.speed *= 1 + 0.07 * top - cut * factor * 0.18
+    ball.depth += factor * (0.06 * top - 0.15 * cut)
+    ball.arc += top * ((chop ? -0.066 : 0.05) + loose * 0.18) * grip - cut * factor * 0.06
+  }
+  // A sidespin serve pulls the return off the intended line. A firm, centred
+  // contact limits the drift. Deliberate sideswipes keep their own spin.
+  const side = Math.sign(incoming.side || 0) * clamp((Math.abs(incoming.side || 0) - 350) / 2850, 0, 1)
+  ball.drift = -side * grip * (0.13 + loose * 0.12) * (ball.side ? 0.55 : 1)
+  if (!ball.side) ball.side = Math.round(ball.drift * 5400)
+  if (Math.abs(ball.drift) > 0.05) ball.response = ball.drift < 0 ? '侧旋偏左' : '侧旋偏右'
+  else if (chop && top > 0.4 && ball.type === '长胶') ball.response = '长胶借转'
+  else if (attack && top > 0.4) ball.response = '借力反击'
+  else if ((attack || lift) && cut > 0.32)
+    ball.response = ['i', 'm'].includes(ball.key) ? '挑起下旋' : '拉起下旋'
+  ball.speed = Math.round(ball.speed)
+  ball.spin = Math.round(ball.spin)
+  ball.arc = clamp(ball.arc, 0.16, 2)
+  ball.depth = clamp(ball.depth, 0.16, 0.97)
+  return ball
+}
 function rubber(kit, flip, back) {
   const face = flip !== back ? 2 : 1
   const [name, , , control, power, type] = gear[kit[face]]
@@ -4454,7 +4591,7 @@ function strike({ key, zone, back, kit, flip, incoming, skill, quality, aim, ser
   speed *= offensive ? board * power * sponge : 0.77 + 0.23 * board * power * sponge
   spin *= quality * (0.88 + thick * 0.086)
   depth = clamp(depth + (board - 1) * 0.14 + (thick - 1) * 0.032, 0.16, 0.97)
-  return makeShot(label, Math.round(speed * quality), Math.round(spin), side, arc, wobble, depth, {
+  const ball = makeShot(label, Math.round(speed * quality), Math.round(spin), side, arc, wobble, depth, {
     key,
     back,
     type,
@@ -4463,6 +4600,7 @@ function strike({ key, zone, back, kit, flip, incoming, skill, quality, aim, ser
     serving,
     quality,
   })
+  return spinContact(ball, incoming, quality, inverted ? 1 : long ? 0.26 : raw ? 0.56 : 0.42)
 }
 const feedspec = {
   爆冲: [68, 5100, 0, 0.39, 0.05, 0.87],
@@ -4477,6 +4615,8 @@ const feedspec = {
   劈长: [45, -3400, 940, 0.49, 0.12, 0.88],
   侧上: [39, 2150, 2440, 0.46, 0.08, 0.6],
   侧下: [34, -3000, -1650, 0.43, 0.07, 0.32],
+  侧旋: [41, 260, 3340, 0.45, 0.06, 0.81],
+  对拉: [65, 4170, 0, 0.4, 0.04, 0.86],
 }
 function aiFeed(name) {
   return makeShot(name, ...feedspec[name], { chance: name === '机会球', body: name === '追身' })
@@ -4870,8 +5010,7 @@ function position(f, t, intercept = f.intercept) {
     }
   }
   // Ease through the contact plane so late input stays close to the racket.
-  if (intercept != null && t > intercept)
-    t = intercept + 0.072 * (1 - Math.exp(-(t - intercept) / 0.072))
+  if (intercept != null && t > intercept) t = intercept + 0.072 * (1 - Math.exp(-(t - intercept) / 0.072))
   // Slow the last part of the rebound near the player, without discontinuities on a late return.
   if ((dir === 1 || f.duel) && t > 0.9) t = 0.9 + 0.18 * (1 - Math.exp(-5.56 * (t - 0.9)))
   const first = f.firstBounce ?? 0.28
@@ -4902,8 +5041,8 @@ function position(f, t, intercept = f.intercept) {
   if (ball.serving) return { x: serveX(f, z), y, z }
   const x =
     q <= 1
-      ? mix(from.x, land.x, q) + (Math.sin(q * Math.PI) * ball.side) / 21000
-      : mix(land.x, to.x, u) + (ball.side / 20000) * u * u
+      ? mix(from.x, land.x, q) + (ball.side / 6800) * q * (q - 1)
+      : mix(land.x, to.x, u) + (ball.side / 11300) * u * (0.65 + 0.35 * u)
   // Wobble dies away at table contact, exactly at the marked landing point.
   const drift = Math.sin(Math.PI * (q <= 1 ? q : u))
   return { x: x + ball.wobble * 0.032 * Math.sin(t * 19) * drift, y, z }
@@ -4923,6 +5062,7 @@ class Match {
     this.course = this.coaching ? cfg.course : null
     this.lesson = 0
     this.practice = ['lab', 'train'].includes(cfg.mode)
+    this.rallyDrill = cfg.mode === 'lab' && feeds[cfg.feed] === '对拉'
     this.drill = cfg.mode === 'train' ? cfg.drill : -1
     this.sets = cfg.challenge === 1 ? [0, 2] : [0, 0]
     this.points = cfg.challenge === 0 ? [9, 9] : cfg.challenge === 2 ? [10, 10] : [0, 0]
@@ -5008,7 +5148,7 @@ class Match {
     return this.course === 'f' && this.twiddled ? 'j' : this.course
   }
   get inputAt() {
-    return this.f?.intercept ?? (this.f?.ball.depth < 0.44 ? 0.79 : 0.75 + 0.125 * this.z)
+    return this.f?.intercept ?? contactTime(this.f, this.z)
   }
   get contact() {
     return position(this.f, Math.max(this.f.t, this.inputAt))
@@ -5421,6 +5561,8 @@ class Match {
     feet.forward = mix(feet.forward, clamp(forward / (dt * 3), -1, 1), t)
   }
   launch(dir, ball, x) {
+    if (this.rallyDrill || (!this.practice && !this.coaching && !this.tutorial))
+      accelerate(ball, this.f?.ball)
     if (dir > 0) {
       ball.back = this.f?.botBack ?? false
       ball.overhead = this.f?.ball.key === 'o' && ball.speed > 50
@@ -5435,22 +5577,14 @@ class Match {
       : runout
         ? { x: clamp(land.x + 0.43 * (land.x - from.x), -1.48, 1.48), z: 2.32 }
         : { x: land.x * 1.11, z: dir * (short ? (dir === 1 ? 1.36 : 0.92) : 1.68) }
-    const duration =
-      (dir > 0 ? 1.84 - 0.009 * ball.speed - 0.123 * this.diff : 1.18 - 0.006 * ball.speed) +
-      (ball.arc > 0.8 ? 0.22 : 0)
     const flight = {
       from,
       to,
       ball,
       dir,
       t: 0,
-      duration: ball.fault
-        ? ball.fault === 'net'
-          ? 0.64
-          : 0.9
-        : clamp(duration * (ball.rush ? 0.64 : 1), 0.46, 2.2),
       land,
-      bounce: short ? 0.56 : 0.62,
+      ...flightClock(ball, dir, this.diff),
       firstBounce: ball.serving ? Math.max(0.28, (Math.abs(from.z) - 0.82) / Math.abs(from.z - land.z)) : 0,
     }
     if (dir < 0) {
@@ -5486,7 +5620,7 @@ class Match {
       back,
       kit,
       flip: this.flip,
-      incoming: inc,
+      incoming: this.f?.mirror ? { ...inc, side: -inc.side } : inc,
       skill: this.d.skills,
       quality,
       aim,
@@ -5534,7 +5668,7 @@ class Match {
       this.rhythm = 50
       this.stunned = false
     }
-    this.launch(-1, b, x)
+    this.launch(-1, b, clamp(x + (b.drift || 0), -0.95, 0.95))
   }
   checkExp(hitter) {
     if (this.exp && hitter !== this.server && ++this.receives >= 13) {
@@ -5562,6 +5696,12 @@ class Match {
       return
     }
     if (this.practice) {
+      if (this.rallyDrill) {
+        this.trials++
+        this.success++
+        this.computer()
+        return
+      }
       const zone = this.trials % 2 ? 2 : 0
       const readSpin = this.lastFeed === '平击' ? 'k' : 'j'
       const unmet = [
@@ -5718,6 +5858,8 @@ class Match {
     }
     if (live && this.f?.plan) {
       const { ball, target } = this.f.plan
+      const quality = 0.78 + 0.04 * this.diff + 0.001 * this.aiStamina
+      spinContact(ball, this.f.ball, quality, this.ai === 2 || this.ai === 5 ? 0.45 : 0.84)
       this.stunned = false
       if (punish) {
         ball.punish = true
@@ -5728,7 +5870,7 @@ class Match {
       }
       if (!this.feedback || punish) this.feedback = ball.label
       this.feedbackEnd = this.time + 0.85
-      this.launch(1, ball, target)
+      this.launch(1, ball, target + ball.drift)
       return
     }
     // Keep drills, lessons and the machine independent of match tactics.
@@ -5747,6 +5889,15 @@ class Match {
     if (this.coaching) x = techniques[this.course].x + [0, 0.04, -0.05][this.success]
     if (this.drill === 3) x = this.trials % 2 ? 0.94 : -0.94
     if (this.cfg.mode === 'lab' && !b.body) x = [-0.68, 0.68, 0][this.trials % 3]
+    if (this.rallyDrill) {
+      // Repeat to the forehand lane so the player can feel the acceleration
+      // without chasing random placements. A cut breaks the attack sequence.
+      b.stroke = 'drive'
+      x = 0.16
+    } else if (type === '侧旋') {
+      x = 0
+      if (this.trials % 2) b.side *= -1
+    }
     this.lastFeed = type
     this.launch(1, b, x)
   }
@@ -5905,8 +6056,7 @@ function duelFlight(ball, from, x, mine) {
     ball,
     dir: -1,
     t: 0,
-    duration: clamp(1.69 - 0.009 * ball.speed + (ball.arc > 0.8 ? 0.22 : 0), 0.74, 2.2),
-    bounce: short ? 0.56 : 0.62,
+    ...flightClock(ball, 0),
     firstBounce: ball.serving ? Math.max(0.28, (from.z - 0.82) / (from.z - land.z)) : 0,
   }
   return mine
@@ -5938,7 +6088,7 @@ class DuelMatch extends Match {
     return duelTints[1 - this.cfg.seat]
   }
   get rivalContactTime() {
-    return this.f.ball.depth < 0.44 ? 0.79 : 0.75 + 0.125 * (this.remote?.z ?? this.botZ)
+    return contactTime(this.f, this.remote?.z ?? this.botZ)
   }
 
   reset() {
@@ -6031,6 +6181,7 @@ class DuelMatch extends Match {
     b.chance = !!(!b.serving && (b.key === 'o' || b.weak || (b.quality < 0.76 && !b.offensive)))
     if (b.chance) b.arc = Math.max(0.72, b.arc)
     b.chanceHit = !!b.chanceHit
+    accelerate(b, this.f?.ball)
     this.stats.rpm = Math.min(this.stats.rpm, 10000)
     const from = this.f ? position(this.f, this.f.t) : servePoint(this)
     // Send the actual time of contact, not a frame number or remote clock.
@@ -6106,6 +6257,9 @@ class DuelMatch extends Match {
     const from = serving
       ? opposite(servePoint(this, true))
       : opposite(position(this.f, msg.at, msg.intercept))
+    // The transmitted speed already includes pace. Derive the count locally
+    // from the same validated strokes, without trusting a remote multiplier.
+    b.drives = driveCount(b, this.f?.ball)
     this.track(duelFlight(b, from, msg.target, false))
     return true
   }
@@ -7538,13 +7692,12 @@ function sceneEvent(g, type, arg) {
     }
     const delay = prepareStroke(g, front, swings[+front])
     if (b.chanceHit && g.d.motion) shake = g.time + 0.15
-    if (!g.practice || !front)
-      fx.push({ start: g.time, xy, big: b.chanceHit, hit: true, color: b.offensive ? '#ffb000' : '#caffff' })
+    if (!g.practice || !front) fx.push({ start: g.time, xy, big: b.chanceHit, hit: true, ...ballEffects(b) })
     racketSound(b, front, arg.from.x, delay)
   }
   if (type === 'bounce') {
     const confirmed = g.phase === 'out' && arg.z < 0
-    fx.push({ start: g.time, xy: surface(arg.x, arg.z), confirmed, color: confirmed ? '#7affc5' : '#fff' })
+    fx.push({ start: g.time, xy: surface(arg.x, arg.z), confirmed, ...ballEffects(g.f.ball) })
     playImpact('table', {
       level: (arg.z < 0 ? 0.66 : 0.8) + Math.min(0.17, g.f.ball.speed / 450),
       pitch: 0.892 + g.f.ball.speed / 460 + Math.abs(arg.x) * 0.055,
@@ -7552,7 +7705,7 @@ function sceneEvent(g, type, arg) {
     })
   }
   if (type === 'net') {
-    fx.push({ start: g.time, xy: ballProjector(g)(arg.x, arg.z, arg.y), hit: true, color: '#ff9863' })
+    fx.push({ start: g.time, xy: ballProjector(g)(arg.x, arg.z, arg.y), hit: true, ...ballEffects(g.f.ball) })
     playImpact('net', { pan: arg.x * 0.32 })
   }
   if (type === 'toss') playImpact('toss')
@@ -7815,8 +7968,149 @@ function ballProjector(g) {
     return [px, soften(py, bottom, 75)]
   }
 }
+// Speed determines the wake, rotation determines the orbit. Neither changes
+// the size of the ball, its shadow or the centre used by the contact guide.
+function ballEffects(b) {
+  const speed = 1 - (1 - clamp((b.speed - 12) / 208, 0, 1)) ** 2.65
+  const spin = 1 - (1 - clamp((Math.hypot(b.spin, b.side * 1.25) - 360) / 10000, 0, 1)) ** 1.68
+  const side = clamp(Math.abs(b.side) / 3600, 0, 1)
+  const color = b.chance ? '#ffb225' : b.spin > 800 ? '#ff552c' : b.spin < -800 ? '#44edff' : '#ffe568'
+  return { speed, spin, side, color }
+}
+// Draw a tapered ribbon following the actual sampled curve. Build the strip
+// in screen proportions, even on a narrow phone with a steep court projection.
+function drawWake(f, project, ratio, color, fx) {
+  const { speed: power, spin } = fx
+  const len = 7 + Math.round(power * 16 + spin * 8)
+  const span = Math.min(f.t, 0.042 + 0.262 * power + 0.042 * spin)
+  if (span <= 0) return
+  const points = []
+  for (let i = 0; i <= len; i++) {
+    const p = position(f, f.t - span * (1 - i / len))
+    const [x, y] = project(p.x, p.z, p.y)
+    points.push({ x, y, radius: ballRadius(p.z) })
+  }
+  const head = points[len],
+    tail = points[0]
+  if (Math.hypot(head.x - tail.x, head.y - tail.y) < 3) return
+  for (let i = 0; i <= len; i++) {
+    const a = points[Math.max(0, i - 1)],
+      b = points[Math.min(len, i + 1)]
+    const dx = b.x - a.x,
+      dy = (b.y - a.y) / ratio
+    const scale = points[i].radius / Math.max(0.001, Math.hypot(dx, dy))
+    points[i].nx = -dy * scale
+    points[i].ny = dx * scale * ratio
+  }
+  c.save()
+  const strip = (tint, width, alpha, offset = 0, end = len) => {
+    const paint = c.createLinearGradient(tail.x, tail.y, head.x, head.y)
+    paint.addColorStop(0, tint + '00')
+    paint.addColorStop(0.6, tint + 'a0')
+    paint.addColorStop(1, tint)
+    c.fillStyle = paint
+    c.globalAlpha = alpha
+    c.beginPath()
+    for (let j = 0; j <= 2 * end; j++) {
+      const i = j <= end ? j : 2 * end - j
+      const p = points[i],
+        t = i / end
+      const w = (j <= end ? 1 : -1) * width * t * (offset ? 4 * (1 - t) : 1)
+      const d = w + offset * (1.25 - t * 0.54)
+      c.lineTo(p.x + p.nx * d, p.y + p.ny * d)
+    }
+    c.closePath()
+    c.fill()
+  }
+  strip(color, 0.72 + 0.95 * power, 0.2 + 0.21 * power)
+  strip(color, 0.46 + 0.48 * power, 0.58 + 0.42 * power)
+  strip('#ffffff', 0.12 + 0.23 * power, 0.54 + 0.42 * power)
+  if (spin > 0.29) {
+    // A corkscrew remains visible on slow, very spinny balls. Its pitch and
+    // handedness follow the shot even when an unlocked trail colour is used.
+    const phase = -Math.sign(f.ball.spin || f.ball.side) * f.t * f.duration * (6 + spin * 11)
+    c.beginPath()
+    for (let i = 0; i <= len; i++) {
+      const p = points[i]
+      const t = i / len
+      const h = Math.sin(phase + t * (6 + spin * 6)) * (0.8 + 1.1 * spin) * (0.42 + t * 0.58)
+      c.lineTo(p.x + h * p.nx, p.y + h * p.ny)
+    }
+    c.globalAlpha = Math.min(0.96, (spin - 0.29) * 1.96)
+    c.strokeStyle = fx.color
+    c.lineWidth = 3.2 + spin * 3.4
+    c.stroke()
+    c.strokeStyle = '#fffde9'
+    c.lineWidth = 1 + spin
+    c.stroke()
+  }
+  if (power > 0.5) {
+    strip('#ffffff', 0.12, (power - 0.5) * 1.75, -1.26, len - 2)
+    strip(color, 0.18, (power - 0.5) * 1.95, 1.26, len - 4)
+  }
+  c.restore()
+}
+function spinOrbit(f, r, fx) {
+  const { spin, side, color } = fx
+  if (spin < 0.055) return
+  const time = f.t * f.duration
+  const signedSide = f.mirror ? -f.ball.side : f.ball.side
+  const turn = -Math.sign(f.ball.spin || signedSide)
+  const angle = time * (5 + 12 * spin)
+  const radius = r + 4 + 3 * spin
+  c.save()
+  c.lineCap = 'round'
+  c.rotate(turn * angle)
+  c.scale(1, turn)
+  // A dark rim separates the coloured arc from a sunlit court or white lines.
+  const sweep = 1.12 + spin * 2.65
+  c.globalAlpha = Math.min(1, spin * 3.2)
+  c.beginPath()
+  c.arc(0, 0, radius, -sweep, 0)
+  c.strokeStyle = '#102f54bd'
+  c.lineWidth = 4.6 + 3.5 * spin
+  c.stroke()
+  c.strokeStyle = color
+  c.lineWidth = 2.1 + 3.7 * spin
+  c.stroke()
+  c.beginPath()
+  c.moveTo(radius - 5.4, -2)
+  c.lineTo(radius + 5.4, -2)
+  c.lineTo(radius, 6 + 4 * spin)
+  c.closePath()
+  c.fillStyle = color
+  c.fill()
+  if (spin > 0.45) {
+    c.globalAlpha = (spin - 0.45) * 1.7
+    c.beginPath()
+    c.arc(0, 0, radius + 4, 0.6, 0.6 + 1.8 * spin)
+    c.strokeStyle = '#ffffff'
+    c.lineWidth = 1.6 + spin
+    c.stroke()
+  }
+  c.restore()
+  if (side < 0.23) return
+  // A lateral brush also gets a tilted orbit, distinct from top/back spin.
+  c.save()
+  const sign = Math.sign(signedSide)
+  c.rotate(sign * 0.38)
+  c.globalAlpha = Math.min(1, side * 1.3)
+  c.beginPath()
+  c.ellipse(0, 0, r + 12, r * 0.62, 0, sign * angle, sign * angle + 4.1)
+  c.strokeStyle = '#5e2aaf'
+  c.lineWidth = 3.8 + 2 * side
+  c.stroke()
+  c.strokeStyle = '#dda6ff'
+  c.lineWidth = 2 + 1.6 * side
+  c.stroke()
+  oval(Math.cos(angle) * (r + 12), sign * Math.sin(angle) * r * 0.62, 3.2, 3.2, '#ffffff')
+  c.restore()
+}
 function drawBall(g, f, toss) {
   const project = ballProjector(g)
+  const { sx, sy } = courtCamera(g.z ?? 1, g.d?.motion)
+  const fx = f && ballEffects(f.ball)
+  const motion = g.d?.motion || g.drill === 4
   let x,
     y,
     z,
@@ -7831,50 +8125,25 @@ function drawBall(g, f, toss) {
       y = hold.y + 4 * t * (1 - t) * 1.47
     }
   } else {
-    const b = f.ball,
-      t = f.t
-    col = b.chance ? '#ffac16' : b.spin > 800 ? '#ff6539' : b.spin < -800 ? '#5ffaff' : '#fff5a0'
-    if (f.dir < 0 && g.d.trail) col = ['', '#ff6afb', '#6bff9d'][g.d.trail]
-    ;({ x, y, z } = position(f, t))
+    col = fx.color
+    const trail = f.dir < 0 && g.d.trail ? ['', '#ff6afb', '#6bff9d'][g.d.trail] : col
+    ;({ x, y, z } = position(f, f.t))
     if (toss != null) y += 4 * toss * (1 - toss) * 0.46
-    if (!g.d.motion && g.drill !== 4) col = '#fff7ac'
-    const len = b.offensive ? 17 : 10
-    for (let i = len; i > 0; i--) {
-      const a = position(f, Math.max(0, t - i * 0.009)),
-        q = position(f, Math.max(0, t - (i - 1) * 0.009))
-      c.globalAlpha = (1 - i / len) * 0.8
-      line(project(a.x, a.z, a.y), project(q.x, q.z, q.y), col, 18 * (1 - i / len) + 1)
-    }
-    c.globalAlpha = 1
+    if (motion) drawWake(f, project, sx / sy, trail, fx)
   }
   const [u, v] = project(x, z, y),
     r = ballRadius(z)
   if (y >= 0) oval(...project(x, z, 0, true), r + 3, r * 0.48, '#03296266')
   c.save()
   c.translate(u, v)
-  const { sx, sy } = courtCamera(g.z ?? 1, g.d?.motion)
   c.scale(1, sx / sy)
   c.save()
   c.shadowColor = col
-  c.shadowBlur = 13
+  c.shadowBlur = fx && motion ? 7 + 10 * fx.speed + 11 * fx.spin : 5
   oval(0, 0, r + 1, r + 1, '#fff', ink, 2)
   c.restore()
   oval(0, 0, r, r, grad(-r, r, '#fff', '#fffcdf', col))
-  if (f) {
-    c.save()
-    c.rotate(-Math.sign(f.ball.spin) * g.time * 9)
-    if (Math.abs(f.ball.spin) > 800) {
-      c.beginPath()
-      c.arc(0, 0, r + 4, 0.15, 4.4)
-      c.strokeStyle = col
-      c.lineWidth = 3
-      c.stroke()
-      const s = Math.sign(f.ball.spin)
-      if (s > 0) path(`M${r - 1} 8L${r + 4} -1L${r + 10} 8Z`, col, null)
-      else path(`M${r - 1} 0L${r + 4} 9L${r + 10} 0Z`, col, null)
-    }
-    c.restore()
-  }
+  if (fx && motion) spinOrbit(f, r, fx)
   c.restore()
 }
 // The flat oval on the table marks a bounce. The upright reticle marks the
@@ -7883,20 +8152,38 @@ function guideLayout(g, s) {
   const { w, h, portrait } = viewport
   const { sx, sy, netY, spacing, half } = courtCamera(g.z, g.d.motion)
   const { x, y, z } = s.point
-  const [u, v] = ballProjector(g)(x, z, y)
+  const project = ballProjector(g)
+  const [u, v] = project(x, z, y)
   const cx = w / 2 + g.x * (spacing - half) + (u - 640) * sx
   const cy = netY + (v - 341) * sy
   const k = guideScale()
-  const radius = Math.max(18 * k, (ballRadius(z) + 12) * sx)
+  const radius = Math.max(19 * k, (ballRadius(z) + 15) * sx)
   const width = 198 * k
   const room = radius + width + 32 * k
   const playerX = w / 2 + g.x * spacing
   let side = g.f.land.x < 0 ? -1 : 1
   if ((side < 0 ? cx : w - cx) < room) side *= -1
-  const px = clamp(cx + side * (radius + width / 2 + 24 * k), width / 2 + 6, w - width / 2 - 6)
+  let px = clamp(cx + side * (radius + width / 2 + 24 * k), width / 2 + 6, w - width / 2 - 6)
   const clearance = Math.abs(px - playerX) - width / 2 - 60 * playerScale(g.z) * sx
   const offset = clamp(1 - clearance / (35 * k), 0, 1)
   const py = clamp(cy + (4 - 70 * offset) * k, h * 0.28, h * (portrait ? 0.72 : 0.88) - 30 * k)
+  // When a wide shot puts the cue on the inside, keep the readout clear of
+  // the *whole* approaching arc. Using the current ball alone would make the
+  // panel dodge back and forth as the ball moves.
+  if (side * (cx - w / 2) < 0) {
+    const origin = w / 2 + g.x * (spacing - half)
+    for (let i = 0; i <= 12; i++) {
+      const p = position(g.f, mix(g.f.bounce * 0.5, s.at, i / 12))
+      const [u, v] = project(p.x, p.z, p.y)
+      const bx = origin + (u - 640) * sx
+      const by = netY + (v - 341) * sy
+      const margin = (ballRadius(p.z) + 14) * sx
+      const clear = Math.abs(by - py + 10 * k) - 40 * k - margin
+      const shift = (width / 2 + margin - side * (px - bx)) * clamp(1 - clear / (32 * k), 0, 1)
+      if (shift > 0) px += side * shift
+    }
+    px = clamp(px, width / 2 + 6, w - width / 2 - 6)
+  }
   return { cx, cy, px, py, radius, side, k }
 }
 function guideText(g, s) {
@@ -7920,6 +8207,14 @@ function guideText(g, s) {
     return g.actionKeys.some((k) => shots[k]) ? '调整站位' : '请启用回球招式'
   }
   return g.f.ball.label
+}
+function spinHint(ball) {
+  const side = Math.abs(ball.side) >= 1400
+  if (ball.chance) return ['机会球', '#ffcd42']
+  if (side && Math.abs(ball.spin) < 800) return ['侧旋', '#d7baff']
+  if (Math.abs(ball.spin) < 800) return ['不转', '#fff3a8']
+  const prefix = side ? '侧' : Math.abs(ball.spin) >= 4200 ? '强' : ''
+  return ball.spin > 0 ? [prefix + '上旋', '#ff9069'] : [prefix + '下旋', '#65efff']
 }
 function drawGuide(g, s, layout) {
   const { cx, cy, px, py, radius, side, k } = layout
@@ -7957,6 +8252,15 @@ function drawGuide(g, s, layout) {
   }
   c.restore()
   c.translate(dx, dy)
+  if (g.drill !== 4 && !g.tutorial && !g.coaching) {
+    const b = g.f.ball
+    const [name, tint] = spinHint(b)
+    rect(-89, -49, 178, 29, 11, '#0a2449f0')
+    label(name, -45, -37, 17, tint, null)
+    const note =
+      b.drives >= 2 && Math.abs(b.spin) >= 800 ? (b.spin > 0 ? '落台前冲' : '落台减速') : b.speed + ' km/h'
+    label(note, 36, -37, 16, '#ffffff', null)
+  }
   rect(-99, -26, 198, 55, 15, '#102b50f7', color, 2.7)
   label('回球点', -63, -6, 16, '#daebff', null)
   line([-30, -16], [-30, 4], '#8fb7db97', 2)
@@ -8065,6 +8369,8 @@ function renderGame(g, lead, replay) {
   const f = g.f
   if (!lead && f && g.phase === 'in' && f.t < f.bounce + 0.09)
     targetRing(f.land.x, f.land.z, 30, '#9cffff', g.time)
+  if (!lead && f && g.phase === 'out' && Math.abs(f.ball.drift) > 0.05 && f.t < f.bounce)
+    targetRing(f.land.x, f.land.z, 22, '#dfbdff', g.time)
   actor(g, false, lead && !lead.front && lead.pose)
   if (guide) drawGuide(g, guide, layout)
   fx = fx.filter((e) => g.time - e.start < 0.34)
@@ -8075,24 +8381,37 @@ function renderGame(g, lead, replay) {
     c.translate(...e.xy)
     c.globalAlpha = 1 - t
     if (!e.hit) c.scale(1, 0.4)
-    oval(0, 0, 10 + 42 * t, 10 + 42 * t, null, e.color, 5 - t * 4)
+    const power = g.d.motion ? e.speed * 0.62 + e.spin * 0.38 : 0
+    const wave = 10 + (32 + 46 * power) * t
+    const impactColor = e.confirmed ? '#7affc5' : e.color
+    oval(0, 0, wave, wave, null, impactColor, 4 + power * 3 - t * 3)
+    if (!e.hit && g.d.motion && e.spin > 0.36) {
+      const angle = t * 5
+      c.beginPath()
+      c.arc(0, 0, wave + 10 * e.spin, angle, angle + 4 * e.spin)
+      c.strokeStyle = e.color
+      c.lineWidth = 4 * e.spin
+      c.stroke()
+    }
     if (e.confirmed) {
       c.scale(1, 2.5)
       c.translate(e.xy[0] < 640 ? 32 : -32, 14)
       for (const [color, width] of [
         [ink, 9],
-        [e.color, 5],
+        [impactColor, 5],
       ]) {
         line([-10, -21], [-2, -13], color, width)
         line([-2, -13], [14, -31], color, width)
       }
     }
-    if (e.hit && g.d.motion)
-      for (let j = 0; j < 11; j++) {
-        c.rotate((2 * Math.PI) / 11)
-        const r = (e.big ? 120 : 68) * (t + 0.13) * (j % 3 ? 0.78 : 1)
+    if (e.hit && g.d.motion) {
+      const rays = 5 + Math.round(11 * power)
+      for (let j = 0; j < rays; j++) {
+        c.rotate((2 * Math.PI) / rays)
+        const r = (e.big ? 120 : 44 + power * 65) * (t + 0.13) * (j % 3 ? 0.78 : 1)
         line([r * 0.63, 0], [r, 0], e.color, 5 - t * 4)
       }
+    }
     c.restore()
   }
   if (g.phase === 'fault') {
@@ -8106,8 +8425,10 @@ function renderGame(g, lead, replay) {
       portrait ? 28 : 26,
       f.ball.offensive ? '#ffdf40' : 'white',
     )
-    if (!f.ball.serving)
-      label(f.ball.type + '  ' + f.ball.spin + ' RPM', 640, 414, portrait ? 20 : 17, '#dcffff')
+    if (!f.ball.serving) {
+      const response = f.ball.response ? f.ball.response + ' · ' : ''
+      label(response + f.ball.type + '  ' + f.ball.spin + ' RPM', 640, 414, portrait ? 20 : 17, '#dcffff')
+    }
   } else if (g.phase === 'toss') {
     label('高抛急长', 410, 382, 26, '#ffdc22')
   } else if (g.phase === 'ready' && g.drill === 2) {
@@ -9169,7 +9490,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 // Pages: PeerServer introduces the two browsers, then an ordered WebRTC data
 // channel carries the match. The optional local launcher uses only its own WS.
 const localCourt = !!document.querySelector('meta[name="thechopper-lan"][content="local"]')
-const duelVersion = 1
+const duelVersion = 2
 let peerLibrary
 function loadPeerLibrary() {
   if (window.Peer) return Promise.resolve()
@@ -9393,20 +9714,20 @@ const Lan = (() => {
   let disconnected = ''
   const errors = {
     full: '这组配对码已有两人对打，换一个试试。',
-    timeout: '暂时没等到球友，请核对双方的配对码。',
+    timeout: '暂时没等到球友，请确认两台设备在同一局域网，配对码也相同。',
     version: '两台设备的游戏版本不同，请都刷新后重试。',
     unsupported: '这个浏览器无法直连。请用新版浏览器打开 HTTPS 试玩页，或使用本地球馆。',
-    unreachable: '两台设备未能直连。请连接同一 Wi-Fi，避开访客网络，或使用本地球馆。',
+    unreachable: '两台设备未能直连。请确认在同一局域网内，并避开访客 Wi-Fi。',
     network: localCourt
       ? '未连上本地球馆，请确认电脑仍在运行局域网服务。'
-      : '配对服务暂时连不上，请检查网络或使用本地球馆。',
+      : '暂时无法配对，请检查网络后重试。',
     left: '球友已离开房间。',
     lost: '与球友的连接中断，请重新配对。',
   }
   const statuses = {
-    idle: '两台设备输入相同的 6 位数字，自动开局',
+    idle: '双方输入相同的 6 位数字，自动开局',
     joining: '正在连接球馆…',
-    waiting: '等待球友输入上方配对码…',
+    waiting: '等待球友在同一局域网输入配对码…',
     linking: '找到球友，正在连接…',
   }
   function panel() {
@@ -9414,9 +9735,9 @@ const Lan = (() => {
         <canvas width="340" height="228"></canvas><span>VS</span><canvas width="340" height="228"></canvas>
       </div>
       <div class="duelBody">
-        <div class="duelTitle"><b>配对码</b><small>${icon('wifi')} ${localCourt ? '本地球馆' : '同一 Wi-Fi'}</small></div>
+        <div class="duelTitle"><b>配对码</b><small id="lanNetwork">${icon('wifi')} 两台设备需在同一局域网</small></div>
         <label class="duelDigits">
-        <input id="lanCode" type="text" inputmode="numeric" pattern="[0-9]{6}" autocomplete="off" autocapitalize="off" enterkeyhint="go" spellcheck="false" aria-label="6 位配对码" aria-describedby="pairStatus" />
+        <input id="lanCode" type="text" inputmode="numeric" pattern="[0-9]{6}" autocomplete="off" autocapitalize="off" enterkeyhint="go" spellcheck="false" aria-label="6 位配对码" aria-describedby="lanNetwork pairStatus" />
         ${'<span aria-hidden="true"></span>'.repeat(6)}
         </label>
         <div id="pairStatus" role="status"></div>
@@ -9426,12 +9747,10 @@ const Lan = (() => {
           ${block('取消配对', 'lanCancel')}
         </div>
         <small class="duelRules">单局 11 分　·　自带球拍和招式　·　不计世界积分</small>
-        <details class="duelInfo"><summary>${localCourt ? '怎样邀请球友？' : '联网配对 · 局域网直连　如何离线玩？'}</summary>
-        ${
-          localCourt
-            ? '<p>两台设备连上同一网络，用浏览器打开电脑终端显示的同一局域网地址。游戏由这台电脑转发对战数据，无需外网。</p>'
-            : '<p>用同一 Wi-Fi 打开游戏。配对时需要联网，PeerJS 协助建立连接，开局后两台设备直接交换击球和跑位。请只把配对码告诉球友。</p><p>不上网也能玩。提前下载 GitHub 项目并在电脑上运行 <code>npm ci</code> 安装依赖。之后运行 <code>npm run lan</code>，两台设备打开终端显示的同一个局域网地址。</p>'
-        }
+        <details class="duelInfo"><summary>局域网对战说明</summary>
+        <p>两台设备需在同一局域网。可以连接同一个 Wi-Fi，也可以用网线接到同一路由器。请避开访客 Wi-Fi。</p>
+        ${localCourt ? '<p>两人都要打开本地球馆显示的同一个局域网地址。</p>' : ''}
+        <p>一人点「随机生成配对码」，另一人照着输入。也可以约好任意 6 位数字。每个房间限两人。</p>
         <p>先进入的球友执红先发球，每两分换发。10 平后每分换发，领先两分获胜。再来一局交换先发。</p></details>
       </div>`
   }
@@ -9597,7 +9916,7 @@ const Lan = (() => {
     const g = game
     const state =
       disconnected ||
-      (myAgain ? '等待球友接受再战…' : theirAgain ? '球友想再来一局！' : '好友对战 · 不计入生涯和世界积分')
+      (myAgain ? '等待球友接受再战…' : theirAgain ? '球友想再来一局！' : '局域网对战 · 不计入生涯和世界积分')
     return (
       `${!g.winner ? confetti() : ''}<div class="result">${icon(g.winner ? 'bat' : 'cup')}<h3>${g.winner ? '惜败' : '比赛胜利'}</h3>
        <strong><span class="setScore">${g.history[0]}</span></strong>
@@ -9984,7 +10303,8 @@ const pages = {
       })
       .join(''),
   lab: () => `<div class="intro">${icon('lab')}<div><h3>发球机试拍</h3><p>无限来球，实时测量旋转、球速和落台轨迹。暂停后可重新配拍。</p></div></div>
- <div class="caption">来球类型</div>${segment(['爆冲', '高吊', '下旋短球', '不转快球', '追身球'], feed, 'feed')}
+ <div class="caption">来球类型</div>${segment(['爆冲', '高吊', '下旋短球', '不转快球', '追身球', '重下旋', '左右侧旋', '连续对拉'], feed, 'feed')}
+ ${feeds[feed] === '对拉' ? '<p class="tip">连续拉球会逐板加速。试试削一板，把球速降下来。</p>' : feeds[feed] === '侧旋' ? '<p class="tip">左右侧旋交替落在中线。固定瞄左或瞄右，用同一手法回球，观察落点偏移。</p>' : ''}
  ${kitLine()}${row(block('训练场', 'coach'), block('开始试拍', 'start:lab', true))}`,
   profile:
     () => `<div class="intro"><span class="avatar"></span><div><h3>${data.name}　Lv.${level()}</h3><p>${sets[data.title][4]}　·　经验 ${data.xp % 100} / 100</p></div></div>
@@ -10038,7 +10358,9 @@ const pages = {
  <kbd>Shift</kbd>配合 WASD 跳一步，可以斜跳。手机点「跳步」后马上点地面，也可在跑动时点「跳步」。跳步消耗更多体力和重心，落地还原时移动较慢，仍能挥拍。
  <kbd>Q E R</kbd>Q 瞄左，E 瞄右，R 每板随机。键盘 ←、→、↓ 也能选落点。
  <kbd>J</kbd>反手削球，借来球上旋削出下旋。<kbd>L</kbd>正手拉球，抓机会球抢攻。<kbd>Esc</kbd>暂停或返回。</div>
- ${!game || game.duel ? '<p>局域网对战中，双方输入相同的六位配对码就能开局。有黄点的一方发球，接发方可提前移动。按暂停会让双方一起暂停。</p>' : ''}
+ <h3>对拉提速与读转</h3><p>连续拉冲、快撕和挑打从第二板开始提速，第八板达到上限。比分下方会显示对拉板数和这一板的球速。想喘口气，削一板、摆短或放高球就能打断提速。</p>
+ <p>尾迹越长，球速越快。球边的光弧越亮，旋转越强。橙红色代表上旋，落台后前冲，可以借力反拉或用长胶削回。青蓝色代表下旋，落台后减速，拉球时要向上摩擦。紫色斜环代表侧旋，会把回球带偏。站稳后看准绿区白线挥拍，能减轻偏移。</p>
+ ${!game || game.duel ? '<p>双人对战时，两台设备需在同一局域网。双方输入相同的 6 位配对码就能开局。有黄点的一方发球，接发方可提前移动。按暂停会让双方一起暂停。</p>' : ''}
  ${game?.duel ? '' : '<p>对手误判时，先看他的站位，拉向另一侧空当。对手名字旁会显示这板的回击率。他勉强救起高球时可以再拉或扣杀，站稳时要防他对拉变线。</p>'}
  <p>开局掌握 J 和 L。到训练场向周教练学新技术，学会后默认加入操作栏。在设置或暂停菜单打开「招式配置器」，可以开关招式、拖动换位和改键。</p><p>示范里点「触球」可以定格，点「放大」能逐帧查看，按对应技术键可换课对比。</p>`,
         `<h3>周教练的技术课 · 已掌握 ${data.learned.length}/${courseKeys.length}</h3><div class="guide"><kbd>C K H</kbd>正手削、不转削、侧削。交替加转与不转扰乱节奏。<kbd>O</kbd>放高球扩大扑救范围，争取时间回位。<kbd>X</kbd>抓住冒高的机会球，正手扣杀。<kbd>P B V</kbd>高吊过渡、反手快撕或弹击、侧身抢攻。<kbd>I</kbd>近台反手爆挑，倒板换反胶可拧拉。<kbd>U</kbd>中远台放短，近台反胶摆短、颗粒磕球。<kbd>Y N M</kbd>近台拱长或劈长、侧撇、刮打。<kbd>F</kbd>倒板交换正反手胶皮，再次倒板可复原。<kbd>1 2 3 4</kbd>发球时选择勾手侧下、不转、高抛急长或勾手侧上。</div>`,
@@ -10053,11 +10375,13 @@ const pages = {
         ? '<a class="block replay" href="docs/strokes.html" target="_blank" rel="noopener">动作慢放 ↗</a>'
         : '',
     ),
-  pause: () => game.duel ? Lan.pausePage() :
-    `${row(block('继续对局', 'resume', true), block('招式配置器', 'bindings'), block('操作指南', 'help'))}${row(block('设置', 'settings'), game.practice ? block('调整球拍', 'shop') : '', block(game.coaching ? '退出课程' : '退出对局', 'confirm'))}`,
+  pause: () =>
+    game.duel
+      ? Lan.pausePage()
+      : `${row(block('继续对局', 'resume', true), block('招式配置器', 'bindings'), block('操作指南', 'help'))}${row(block('设置', 'settings'), game.practice ? block('调整球拍', 'shop') : '', block(game.coaching ? '退出课程' : '退出对局', 'confirm'))}`,
   confirm: () =>
     `<p>${game.duel ? '退出后双方将断开连接，本场不计战绩。' : game.coaching ? '退出会清除本次练习的进度，已学会的技术会保留。' : '退出将放弃这次对局的成绩。'}</p>${row(block('继续对局', 'resume', true), block('确认退出', game.coaching ? 'backCoach' : 'home'))}`,
-  result: () => game.duel ? Lan.result() : resultPage(),
+  result: () => (game.duel ? Lan.result() : resultPage()),
   shop: () => shopPage(),
   book: () => bookPage(),
 }
@@ -10448,7 +10772,7 @@ function readyBox(g) {
     hint = phoneLayout.matches ? '轻点地面跑位，球会等你' : '手动跑位，球会在回球点等你'
   } else if (g.practice) {
     title = g.drill < 0 ? '开始供球' : g.drill === 2 ? '基础开球' : '开始训练'
-    hint = g.drill < 0 ? '点击开始连续供球' : task(g)
+    hint = g.rallyDrill ? '连续拉球提速，削球减速' : g.drill < 0 ? '点击开始连续供球' : task(g)
   }
   const serve = btn(
     `${title} <kbd>${serveCourse ? keyLabel(g.d, key) : '空格'}</kbd>`,
@@ -10518,18 +10842,20 @@ function ui(g) {
         ? '回合　' + g.rally + ' 板'
         : levels[g.diff] + ' · ' + (g.sets[0] + g.sets[1] + 1) + ' 局'
   const title = g.duel
-    ? g.rally ? '双人 · ' + g.rally + ' 板' : '局域网 · 11 分制'
+    ? g.rally
+      ? '局域网 · ' + g.rally + ' 板'
+      : '局域网 · 11 分制'
     : g.coaching
-    ? '跟练 · ' + techniques[g.course].name
-    : g.tutorial
-      ? '新手教学 ' + Math.min(4, g.lesson + 1) + ' / 4'
-      : g.drill >= 0
-        ? task(g)
-        : practice
-          ? feeds[g.cfg.feed] + ' · 试拍'
-          : g.cfg.mode === 'tour' && !g.rally && !g.exp
-            ? '巡回赛 · ' + roundNames[g.cfg.round]
-            : status
+      ? '跟练 · ' + techniques[g.course].name
+      : g.tutorial
+        ? '新手教学 ' + Math.min(4, g.lesson + 1) + ' / 4'
+        : g.drill >= 0
+          ? task(g)
+          : practice
+            ? feeds[g.cfg.feed] + ' · 试拍'
+            : g.cfg.mode === 'tour' && !g.rally && !g.exp
+              ? '巡回赛 · ' + roundNames[g.cfg.round]
+              : status
   const cue = inPlay && g.guide
   const key = [
     g.phase,
@@ -10577,9 +10903,15 @@ function ui(g) {
     const coverage = defense
       ? `<span class="coverage"><span>${defense.space} · </span>回击 ${Math.round(defense.rate * 100)}%</span>`
       : ''
+    const ball = g.f?.ball
+    const drives = !point && !g.exp && !(g.final && critical >= 0) && ball?.drives
+    const pace =
+      drives >= 2
+        ? `<small class="drivePace${drives >= driveLimit ? ' peak' : ''}">对拉 ${drives} 板 <i></i> <b>${ball.speed}</b> km/h</small>`
+        : `<small>${title}</small>`
     hud.innerHTML = `<div class="hudtop${g.duel && g.cfg.seat ? ' blueNear' : ''}">
    <div class="side me"><b>${g.duel ? '我 · ' + g.color[0] : data.name}${!g.server && !practice && !guided ? ' <i class="serveDot"></i>' : ''}</b>${bar('体力', g.stamina, '#4dea9d')}${bar('重心', g.balance, '#6fcfff')}</div>
-   <div class="score">${g.coaching ? `<strong>${g.success} / ${courseGoal}</strong>` : practice ? `<strong>${g.success} / ${g.drill >= 0 ? 8 : g.trials}</strong>` : `<span>${g.sets[0]}</span><strong>${me}</strong><em>:</em><strong>${opp}</strong><span>${g.sets[1]}</span>`}<small>${title}</small></div>
+   <div class="score">${g.coaching ? `<strong>${g.success} / ${courseGoal}</strong>` : practice ? `<strong>${g.success} / ${g.drill >= 0 ? 8 : g.trials}</strong>` : `<span>${g.sets[0]}</span><strong>${me}</strong><em>:</em><strong>${opp}</strong><span>${g.sets[1]}</span>`}${pace}</div>
    <div class="side rival"><b>${coverage}${g.duel ? '球友 · ' + g.rivalColor[0] : practice ? '发球机' : r[0]}${g.server && !practice && !guided ? ' <i class="serveDot"></i>' : ''}</b>${guided ? '<small>' + (g.tutorial ? '入门教学' : '技术指导') + '</small>' : practice ? '<small>' + (g.drill >= 0 ? '第 ' + (g.trials + 1) + ' 球' : '自由练习') + '</small>' : bar('体力', g.aiStamina, '#4dea9d') + (g.duel ? bar('重心', g.rivalBalance, '#6fcfff') : bar('节奏', g.rhythm, '#ffcf38'))}</div>
    </div>
    <div class="gameTools">${round('pause', 'pause', '暂停')}${round('help', 'gamehelp', '操作指南')}</div>
